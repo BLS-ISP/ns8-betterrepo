@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "set-instance-policy input",
+  "$id": "http://schema.nethserver.org/betterrepo/set-instance-policy-input.json",
+  "description": "Input schema of BetterRepo set-instance-policy action",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "instance"
+  ],
+  "properties": {
+    "instance": {
+      "type": "string",
+      "minLength": 2,
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*[0-9]+$",
+      "description": "Target module instance ID (e.g. glpi1)"
+    },
+    "repository": {
+      "type": "string",
+      "description": "Pinned repository name (empty string clears the pin)"
+    },
+    "version_track": {
+      "type": "string",
+      "description": "Version track policy: '', '<major>.x', '<major>.<minor>.x', or '=<semver>'"
+    }
+  }
+}

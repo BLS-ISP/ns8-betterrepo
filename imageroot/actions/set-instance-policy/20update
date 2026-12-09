@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+
+#
+# Copyright (C) 2026 GeneraBlack
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+import json
+import sys
+
+import agent
+from betterrepo import state
+
+request = json.load(sys.stdin)
+rdb = agent.redis_connect(privileged=True)
+
+result = state.set_instance_policy(
+    rdb,
+    request["instance"].strip(),
+    repository=request.get("repository") if "repository" in request else None,
+    version_track=request.get("version_track") if "version_track" in request else None,
+)
+json.dump(result, fp=sys.stdout)

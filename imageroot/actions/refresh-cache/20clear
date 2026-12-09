@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+
+#
+# Copyright (C) 2026 GeneraBlack
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+import json
+import sys
+
+import agent
+from betterrepo import state
+
+rdb = agent.redis_connect(privileged=True)
+deleted = state.clear_caches(rdb)
+json.dump({"deleted_keys": deleted}, fp=sys.stdout)

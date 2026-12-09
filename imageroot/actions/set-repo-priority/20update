@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+
+#
+# Copyright (C) 2026 GeneraBlack
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+import json
+import sys
+
+import agent
+from betterrepo import state
+
+request = json.load(sys.stdin)
+rdb = agent.redis_connect(privileged=True)
+
+repo_name = request["name"].strip()
+priority = request.get("priority")
+state.set_repo_priority(rdb, repo_name, priority)
+
+repo_hash = rdb.hgetall(f"cluster/repository/{repo_name}") or {}
+overrides = state.get_repo_priorities(rdb)
+effective, has_custom = state.get_effective_repo_priority(repo_name, repo_hash, overrides)
+
+json.dump(
+    {
+        "name": repo_name,
+        "priority": effective,
+        "default_priority": state.default_repository_priority(repo_name, repo_hash.get("url", "")),
+        "has_custom_priority": has_custom,
+    },
+    fp=sys.stdout,
+)

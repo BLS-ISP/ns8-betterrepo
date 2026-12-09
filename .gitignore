@@ -1,0 +1,18 @@
+# Dependencies & UI build output
+ui/node_modules/
+ui/dist/
+ui/.yarn/cache/
+ui/.yarn/unplugged/
+ui/.yarn/install-state.gz
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Test & editor artifacts
+output.xml
+log.html
+report.html
+.DS_Store
+Thumbs.db

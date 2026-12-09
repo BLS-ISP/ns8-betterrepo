@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+
+#
+# Copyright (C) 2026 GeneraBlack
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+import agent
+from betterrepo import state
+
+rdb = agent.redis_connect(privileged=True)
+cfg = state.get_config(rdb)
+state.set_config(
+    rdb,
+    catalog_enabled=cfg["catalog_enabled"],
+    catalog_url=cfg["catalog_url"],
+    show_testing_by_default=cfg["show_testing_by_default"],
+    auto_pin_on_install=cfg["auto_pin_on_install"],
+)
+agent.set_env("BETTERREPO_INITIALIZED", "1")
+agent.dump_env()

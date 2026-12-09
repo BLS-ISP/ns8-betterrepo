@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "refresh-cache output",
+  "$id": "http://schema.nethserver.org/betterrepo/refresh-cache-output.json",
+  "description": "Output schema of BetterRepo refresh-cache action",
+  "type": "object",
+  "required": [
+    "deleted_keys"
+  ],
+  "properties": {
+    "deleted_keys": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

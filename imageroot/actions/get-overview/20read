@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+
+#
+# Copyright (C) 2026 GeneraBlack
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+import json
+import sys
+
+import agent
+from betterrepo import resolver
+
+try:
+    raw = sys.stdin.read().strip()
+    request = json.loads(raw) if raw else {}
+except Exception:
+    request = {}
+
+include_catalog = bool(request.get("include_catalog", True))
+force_refresh = bool(request.get("force_refresh", False))
+
+rdb = agent.redis_connect(privileged=True)
+overview = resolver.build_overview(
+    rdb,
+    include_catalog=include_catalog,
+    force_refresh=force_refresh,
+)
+json.dump(overview, fp=sys.stdout)

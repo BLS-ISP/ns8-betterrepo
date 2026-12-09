@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "set-repo-priority output",
+  "$id": "http://schema.nethserver.org/betterrepo/set-repo-priority-output.json",
+  "description": "Output schema of BetterRepo set-repo-priority action",
+  "type": "object",
+  "required": [
+    "name",
+    "priority",
+    "default_priority",
+    "has_custom_priority"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "default_priority": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "has_custom_priority": {
+      "type": "boolean"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+
+#
+# Copyright (C) 2026 GeneraBlack
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+import json
+import sys
+
+import agent
+from betterrepo import state
+
+request = json.load(sys.stdin)
+rdb = agent.redis_connect(privileged=True)
+errors = []
+
+repo_name = (request.get("name") or "").strip()
+if not repo_name or not rdb.exists(f"cluster/repository/{repo_name}"):
+    errors.append(
+        {
+            "field": "name",
+            "parameter": "name",
+            "value": request.get("name"),
+            "error": "repository_not_found",
+        }
+    )
+
+priority = request.get("priority")
+if priority is not None:
+    if isinstance(priority, bool) or not isinstance(priority, int) or priority < state.MIN_REPOSITORY_PRIORITY or priority > state.MAX_REPOSITORY_PRIORITY:
+        errors.append(
+            {
+                "field": "priority",
+                "parameter": "priority",
+                "value": priority,
+                "error": "invalid_priority",
+            }
+        )
+
+if errors:
+    agent.set_status("validation-failed")
+    json.dump(errors, fp=sys.stdout)
+    sys.exit(2)
