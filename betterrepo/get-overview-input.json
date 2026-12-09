@@ -1,0 +1,1 @@
+{"$schema":"http://json-schema.org/draft-07/schema#","title":"get-overview input","$id":"http://schema.nethserver.org/betterrepo/get-overview-input.json","description":"Input schema of BetterRepo get-overview action","type":"object","additionalProperties":false,"properties":{"include_catalog":{"type":"boolean","default":true},"force_refresh":{"type":"boolean","default":false}}}
