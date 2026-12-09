@@ -14,6 +14,14 @@
       "type": "string",
       "description": "HTTPS URL of catalog.json (empty string resets to default)"
     },
+    "cve_enabled": {
+      "type": "boolean",
+      "description": "Enable or disable ns8-cveScan vulnerability feed enrichment"
+    },
+    "cve_url": {
+      "type": "string",
+      "description": "HTTPS URL of cve-report.json (empty string resets to default)"
+    },
     "show_testing_by_default": {
       "type": "boolean",
       "description": "Show testing-only apps by default in Discover"

@@ -67,6 +67,54 @@
             </div>
 
             <NsToggle
+              :label="$t('settings.cve_enabled')"
+              value="cveEnabled"
+              :form-item="true"
+              v-model="cveEnabled"
+              :disabled="loading.configureModule"
+              class="mg-bottom-lg"
+            >
+              <template slot="tooltip">
+                <span>{{ $t("settings.cve_enabled_tooltip") }}</span>
+              </template>
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+
+            <div class="br-mb-05">
+              <NsTextInput
+                :label="$t('settings.cve_url')"
+                v-model.trim="cveUrl"
+                :placeholder="defaultCveUrl"
+                :helper-text="$t('settings.cve_url_helper')"
+                :invalid-message="error.cve_url"
+                :disabled="loading.configureModule || !cveEnabled"
+                ref="cve_url"
+              />
+              <div class="br-gap-03 br-mt-04">
+                <NsButton
+                  v-if="cveUrl !== defaultCveUrl && cveEnabled"
+                  kind="ghost"
+                  size="small"
+                  :icon="Reset20"
+                  type="button"
+                  @click="cveUrl = defaultCveUrl"
+                  :disabled="loading.configureModule"
+                >
+                  {{ $t("settings.reset_default_url") }}
+                </NsButton>
+                <cv-link
+                  v-if="cveDashboardUrl"
+                  :href="cveDashboardUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {{ $t("settings.open_cve_dashboard") }} ↗
+                </cv-link>
+              </div>
+            </div>
+
+            <NsToggle
               :label="$t('settings.show_testing_by_default')"
               value="showTestingByDefault"
               :form-item="true"
@@ -145,6 +193,7 @@ import {
 import AppRoutingMixin from "@/mixins/appRouting";
 import OverviewLoaderMixin from "@/mixins/overviewLoader";
 import { isSafeHttpsUrl } from "@/utils/safeUrl";
+import { CVE_DEFAULT_DASHBOARD_URL, CVE_DEFAULT_URL } from "@/utils/cveStatus";
 
 export default {
   name: "Settings",
@@ -170,6 +219,9 @@ export default {
       catalogEnabled: true,
       catalogUrl: "",
       defaultCatalogUrl: "https://nethserver.github.io/ns8-apps/catalog.json",
+      cveEnabled: true,
+      cveUrl: "",
+      defaultCveUrl: CVE_DEFAULT_URL,
       showTestingByDefault: false,
       autoPinOnInstall: true,
       loading: {
@@ -181,11 +233,22 @@ export default {
         getConfiguration: "",
         configureModule: "",
         catalog_url: "",
+        cve_url: "",
       },
     };
   },
   computed: {
     ...mapState(["instanceName", "core", "appName"]),
+    cveDashboardUrl() {
+      const raw = this.cveUrl || this.defaultCveUrl;
+      if (!isSafeHttpsUrl(raw)) {
+        return CVE_DEFAULT_DASHBOARD_URL;
+      }
+      if (raw.endsWith(".json") || raw.endsWith(".gz")) {
+        return raw.slice(0, raw.lastIndexOf("/") + 1);
+      }
+      return raw;
+    },
   },
   beforeRouteEnter(toRoute, from, next) {
     next((vm) => {
@@ -219,6 +282,9 @@ export default {
           this.catalogUrl = config.catalog_url || this.defaultCatalogUrl;
           this.defaultCatalogUrl =
             config.default_catalog_url || this.defaultCatalogUrl;
+          this.cveEnabled = config.cve_enabled !== false;
+          this.cveUrl = config.cve_url || this.defaultCveUrl;
+          this.defaultCveUrl = config.default_cve_url || this.defaultCveUrl;
           this.showTestingByDefault = Boolean(config.show_testing_by_default);
           this.autoPinOnInstall = config.auto_pin_on_install !== false;
           this.loading.getConfiguration = false;
@@ -245,11 +311,19 @@ export default {
     },
     validateForm() {
       this.error.catalog_url = "";
+      this.error.cve_url = "";
       this.error.configureModule = "";
       if (this.catalogEnabled && this.catalogUrl) {
         if (!isSafeHttpsUrl(this.catalogUrl)) {
           this.error.catalog_url = this.$t("settings.invalid_catalog_url");
           this.focusElement("catalog_url");
+          return false;
+        }
+      }
+      if (this.cveEnabled && this.cveUrl) {
+        if (!isSafeHttpsUrl(this.cveUrl)) {
+          this.error.cve_url = this.$t("settings.invalid_cve_url");
+          this.focusElement("cve_url");
           return false;
         }
       }
@@ -276,6 +350,10 @@ export default {
               this.error.catalog_url = this.$t("settings." + ve.error);
               this.focusElement("catalog_url");
             }
+            if (ve.field === "cve_url") {
+              this.error.cve_url = this.$t("settings." + ve.error);
+              this.focusElement("cve_url");
+            }
           }
         },
         completed: () => {
@@ -291,6 +369,8 @@ export default {
           data: {
             catalog_enabled: this.catalogEnabled,
             catalog_url: this.catalogUrl || "",
+            cve_enabled: this.cveEnabled,
+            cve_url: this.cveUrl || "",
             show_testing_by_default: this.showTestingByDefault,
             auto_pin_on_install: this.autoPinOnInstall,
           },

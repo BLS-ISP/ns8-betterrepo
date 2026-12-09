@@ -72,6 +72,23 @@
             <div class="br-kpi-value">{{ missingRepoCount }}</div>
             <div class="br-kpi-label">{{ $t("installed.kpi_warnings") }}</div>
           </cv-tile>
+          <cv-tile
+            v-if="cveEnabled && hasInstanceCveData"
+            light
+            class="br-kpi-tile br-kpi-clickable is-cve"
+            :class="{ 'is-active': filterMode === 'cve_alerts' }"
+            role="button"
+            tabindex="0"
+            @click="
+              filterMode = filterMode === 'cve_alerts' ? 'all' : 'cve_alerts'
+            "
+            @keydown.enter.prevent="
+              filterMode = filterMode === 'cve_alerts' ? 'all' : 'cve_alerts'
+            "
+          >
+            <div class="br-kpi-value">{{ cveAlertCount }}</div>
+            <div class="br-kpi-label">{{ $t("installed.kpi_cve_alerts") }}</div>
+          </cv-tile>
         </div>
       </cv-column>
     </cv-row>
@@ -105,6 +122,9 @@
                 }}</cv-select-option>
                 <cv-select-option value="warnings">{{
                   $t("installed.filter_warnings")
+                }}</cv-select-option>
+                <cv-select-option v-if="cveEnabled" value="cve_alerts">{{
+                  $t("installed.filter_cve_alerts")
                 }}</cv-select-option>
               </cv-select>
             </div>
@@ -175,6 +195,42 @@
                 :showCloseButton="false"
                 class="br-mb-03"
               />
+
+              <div
+                v-if="inst.cve"
+                class="br-cve-strip"
+                :class="'risk-' + instanceCveRisk(inst.cve)"
+              >
+                <div class="br-gap-03">
+                  <NsTag
+                    :kind="instanceCveTagKind(inst.cve)"
+                    size="sm"
+                    :label="instanceCveLabel(inst.cve)"
+                  />
+                  <span
+                    v-if="
+                      inst.cve.version_match === 'latest' &&
+                      inst.cve.matched_version
+                    "
+                    class="br-muted"
+                  >
+                    {{
+                      $t("cve.scanned_latest_note", {
+                        version: inst.cve.matched_version,
+                      })
+                    }}
+                  </span>
+                </div>
+                <a
+                  v-if="safeUrl(inst.cve.report_url)"
+                  :href="inst.cve.report_url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="br-cve-link"
+                >
+                  {{ $t("cve.scanner_link_short") }} ↗
+                </a>
+              </div>
 
               <div class="br-tag-row">
                 <NsTag
@@ -398,6 +454,12 @@ import UpdateSubversionModal from "@/components/UpdateSubversionModal.vue";
 import InstancePolicyModal from "@/components/InstancePolicyModal.vue";
 import InstallSubversionModal from "@/components/InstallSubversionModal.vue";
 import { isSafeHttpUrl } from "@/utils/safeUrl";
+import {
+  cveHasCriticalOrKev,
+  cveRiskLevel,
+  cveTagKind,
+  formatCveShortLabel,
+} from "@/utils/cveStatus";
 
 export default {
   name: "InstalledApps",
@@ -477,6 +539,17 @@ export default {
         Boolean(inst.repository_missing)
       ).length;
     },
+    cveEnabled() {
+      const meta = this.overview && this.overview.cve;
+      return Boolean(!meta || meta.enabled !== false);
+    },
+    hasInstanceCveData() {
+      return this.installedApps.some((inst) => Boolean(inst.cve));
+    },
+    cveAlertCount() {
+      return this.installedApps.filter((inst) => cveHasCriticalOrKev(inst.cve))
+        .length;
+    },
     filteredInstances() {
       const q = this.searchQuery.toLowerCase();
       return this.installedApps.filter((inst) => {
@@ -491,6 +564,12 @@ export default {
           return false;
         }
         if (this.filterMode === "warnings" && !inst.repository_missing) {
+          return false;
+        }
+        if (
+          this.filterMode === "cve_alerts" &&
+          !cveHasCriticalOrKev(inst.cve)
+        ) {
           return false;
         }
         if (q) {
@@ -536,6 +615,18 @@ export default {
       return isSafeHttpUrl(inst.logo)
         ? inst.logo
         : require("@/assets/module_default_logo.png");
+    },
+    safeUrl(url) {
+      return isSafeHttpUrl(url);
+    },
+    instanceCveRisk(cve) {
+      return cveRiskLevel(cve);
+    },
+    instanceCveTagKind(cve) {
+      return cveTagKind(cve);
+    },
+    instanceCveLabel(cve) {
+      return formatCveShortLabel(cve, (k, p) => this.$t(k, p));
     },
     onImgError(evt) {
       if (evt && evt.target) {

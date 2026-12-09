@@ -14,6 +14,7 @@ import agent
 import semver
 
 DEFAULT_CATALOG_URL = "https://nethserver.github.io/ns8-apps/catalog.json"
+DEFAULT_CVE_URL = "https://bls-isp.github.io/ns8-cveScan/cve-report.json"
 
 DEFAULT_PRIORITY_OFFICIAL = 100
 DEFAULT_PRIORITY_NETHFORGE = 80
@@ -52,6 +53,10 @@ def key_instance_version_track(module_id=None):
 
 def key_catalog_cache(module_id=None):
     return f"module/{module_id or get_module_id()}/catalog_cache"
+
+
+def key_cve_cache(module_id=None):
+    return f"module/{module_id or get_module_id()}/cve_cache"
 
 
 def key_repodata_cache(repo_name, module_id=None):
@@ -213,12 +218,17 @@ def get_config(rdb, module_id=None):
     raw = rdb.hgetall(key_config(module_id)) or {}
     catalog_enabled = raw.get("catalog_enabled", "1") != "0"
     catalog_url = (raw.get("catalog_url") or "").strip() or DEFAULT_CATALOG_URL
+    cve_enabled = raw.get("cve_enabled", "1") != "0"
+    cve_url = (raw.get("cve_url") or "").strip() or DEFAULT_CVE_URL
     show_testing_by_default = raw.get("show_testing_by_default", "0") == "1"
     auto_pin_on_install = raw.get("auto_pin_on_install", "1") != "0"
     return {
         "catalog_enabled": catalog_enabled,
         "catalog_url": catalog_url,
         "default_catalog_url": DEFAULT_CATALOG_URL,
+        "cve_enabled": cve_enabled,
+        "cve_url": cve_url,
+        "default_cve_url": DEFAULT_CVE_URL,
         "show_testing_by_default": show_testing_by_default,
         "auto_pin_on_install": auto_pin_on_install,
     }
@@ -228,12 +238,14 @@ def set_config(
     rdb,
     catalog_enabled=None,
     catalog_url=None,
+    cve_enabled=None,
+    cve_url=None,
     show_testing_by_default=None,
     auto_pin_on_install=None,
     module_id=None,
     persist=True,
 ):
-    """Persist BetterRepo configuration in Redis and invalidate catalog cache on URL/toggle change."""
+    """Persist BetterRepo configuration in Redis and invalidate caches on URL/toggle change."""
     current = get_config(rdb, module_id=module_id)
     new_enabled = current["catalog_enabled"] if catalog_enabled is None else bool(catalog_enabled)
     if catalog_url is None:
@@ -243,6 +255,16 @@ def set_config(
         new_url = stripped or DEFAULT_CATALOG_URL
     if not is_valid_catalog_url(new_url):
         raise ValueError("invalid_catalog_url")
+
+    new_cve_enabled = current["cve_enabled"] if cve_enabled is None else bool(cve_enabled)
+    if cve_url is None:
+        new_cve_url = current["cve_url"]
+    else:
+        stripped_cve = str(cve_url).strip()
+        new_cve_url = stripped_cve or DEFAULT_CVE_URL
+    if not is_valid_catalog_url(new_cve_url):
+        raise ValueError("invalid_cve_url")
+
     new_testing = (
         current["show_testing_by_default"]
         if show_testing_by_default is None
@@ -259,12 +281,16 @@ def set_config(
         mapping={
             "catalog_enabled": "1" if new_enabled else "0",
             "catalog_url": new_url,
+            "cve_enabled": "1" if new_cve_enabled else "0",
+            "cve_url": new_cve_url,
             "show_testing_by_default": "1" if new_testing else "0",
             "auto_pin_on_install": "1" if new_auto_pin else "0",
         },
     )
     if new_url != current["catalog_url"] or new_enabled != current["catalog_enabled"]:
         rdb.delete(key_catalog_cache(module_id))
+    if new_cve_url != current["cve_url"] or new_cve_enabled != current["cve_enabled"]:
+        rdb.delete(key_cve_cache(module_id))
 
     if persist:
         persist_state_file(rdb, module_id=module_id)
@@ -326,9 +352,11 @@ def set_instance_policy(rdb, instance_id, repository=None, version_track=None, m
 
 
 def clear_caches(rdb, module_id=None):
-    """Delete BetterRepo catalog and repodata cache keys in module/<id>/*."""
+    """Delete BetterRepo catalog, CVE, and repodata cache keys in module/<id>/*."""
     deleted = 0
     if rdb.delete(key_catalog_cache(module_id)):
+        deleted += 1
+    if rdb.delete(key_cve_cache(module_id)):
         deleted += 1
     for cache_key in list(rdb.scan_iter(key_repodata_cache_pattern(module_id))):
         if rdb.delete(cache_key):
@@ -350,6 +378,8 @@ def export_state_dict(rdb, module_id=None):
         "config": {
             "catalog_enabled": cfg["catalog_enabled"],
             "catalog_url": cfg["catalog_url"],
+            "cve_enabled": cfg["cve_enabled"],
+            "cve_url": cfg["cve_url"],
             "show_testing_by_default": cfg["show_testing_by_default"],
             "auto_pin_on_install": cfg["auto_pin_on_install"],
         },
@@ -399,10 +429,15 @@ def restore_state_file(rdb, module_id=None, source_path=None):
         url = cfg.get("catalog_url")
         if url and not is_valid_catalog_url(url):
             url = DEFAULT_CATALOG_URL
+        cve_url = cfg.get("cve_url")
+        if cve_url and not is_valid_catalog_url(cve_url):
+            cve_url = DEFAULT_CVE_URL
         set_config(
             rdb,
             catalog_enabled=bool(cfg.get("catalog_enabled", True)),
             catalog_url=url or DEFAULT_CATALOG_URL,
+            cve_enabled=bool(cfg.get("cve_enabled", True)),
+            cve_url=cve_url or DEFAULT_CVE_URL,
             show_testing_by_default=bool(cfg.get("show_testing_by_default", False)),
             auto_pin_on_install=bool(cfg.get("auto_pin_on_install", True)),
             module_id=module_id,

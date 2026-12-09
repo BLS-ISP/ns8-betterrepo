@@ -149,6 +149,7 @@ import { mapState } from "vuex";
 import { TaskService, UtilService } from "@nethserver/ns8-ui-lib";
 import TaskEventsMixin from "@/mixins/taskEvents";
 import { trackForTargetVersion } from "@/utils/versionTrack";
+import { formatCveShortLabel } from "@/utils/cveStatus";
 
 export default {
   name: "UpdateSubversionModal",
@@ -345,6 +346,12 @@ export default {
       }
       if (ver.rootfull) {
         notes.push(this.$t("common.rootfull"));
+      }
+      if (ver.cve) {
+        const cveTxt = formatCveShortLabel(ver.cve, (k, p) => this.$t(k, p));
+        if (cveTxt) {
+          notes.push(cveTxt);
+        }
       }
       return notes.length > 0 ? `${ver.tag} (${notes.join(", ")})` : ver.tag;
     },

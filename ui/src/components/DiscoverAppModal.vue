@@ -82,6 +82,12 @@
                 size="sm"
                 :label="activityLabel(currentQuality.activity_status)"
               />
+              <NsTag
+                v-if="currentCve"
+                :kind="variantCveTagKind(currentCve)"
+                size="sm"
+                :label="variantCveLabel(currentCve)"
+              />
             </div>
           </div>
         </div>
@@ -102,6 +108,9 @@
               }}</cv-structured-list-heading>
               <cv-structured-list-heading>{{
                 $t("quality.col_quality")
+              }}</cv-structured-list-heading>
+              <cv-structured-list-heading>{{
+                $t("quality.col_cve")
               }}</cv-structured-list-heading>
               <cv-structured-list-heading>{{
                 $t("quality.col_version")
@@ -144,6 +153,15 @@
                       variantQuality(v).passed + '/' + variantQuality(v).total
                     "
                   />
+                </cv-structured-list-data>
+                <cv-structured-list-data>
+                  <NsTag
+                    v-if="v.cve"
+                    :kind="variantCveTagKind(v.cve)"
+                    size="sm"
+                    :label="variantCveLabel(v.cve)"
+                  />
+                  <span v-else class="br-muted">-</span>
                 </cv-structured-list-data>
                 <cv-structured-list-data class="br-mono">
                   {{ v.stable || v.testing || "-" }}
@@ -211,6 +229,19 @@
         />
 
         <NsInlineNotification
+          v-if="currentCveCounts.kev > 0"
+          kind="warning"
+          :title="
+            $t('cve.kev_warning_title', {
+              count: currentCveCounts.kev,
+            })
+          "
+          :description="$t('cve.kev_warning_desc')"
+          :showCloseButton="false"
+          class="br-mb-05"
+        />
+
+        <NsInlineNotification
           v-if="!currentVariant.min_core_ok"
           kind="warning"
           :title="$t('discover.min_core_warning_title')"
@@ -225,23 +256,36 @@
 
         <p class="br-mb-05">{{ variantDescription }}</p>
 
-        <!-- Forges & installed instances -->
+        <!-- Forges & installed instances (directly linked with ns8-cveScan repo reports) -->
         <div class="br-mb-05">
           <h6 class="br-mb-03">{{ $t("discover.available_in_forges") }}</h6>
-          <div class="br-gap-03">
-            <NsTag
+          <div class="br-cve-repo-chips">
+            <div
               v-for="forge in variantForges"
               :key="forge.id"
-              :kind="
-                forge.configured && forge.enabled
-                  ? 'green'
-                  : forge.configured
-                  ? 'warm-gray'
-                  : 'blue'
-              "
-              size="sm"
-              :label="formatForgeBadge(forge)"
-            />
+              class="br-cve-repo-chip"
+            >
+              <NsTag
+                :kind="
+                  forge.configured && forge.enabled
+                    ? 'green'
+                    : forge.configured
+                    ? 'warm-gray'
+                    : 'blue'
+                "
+                size="sm"
+                :label="formatForgeBadge(forge)"
+              />
+              <a
+                v-if="forge.cve && isSafeUrl(forge.cve.report_url)"
+                :href="forge.cve.report_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="br-cve-link"
+              >
+                {{ $t("cve.repo_scan_link") }} ↗
+              </a>
+            </div>
           </div>
         </div>
 
@@ -304,6 +348,228 @@
               <div v-if="chk.hint" class="br-check-hint">{{ chk.hint }}</div>
             </div>
           </div>
+        </div>
+
+        <!-- PILLAR 1B: CVE Vulnerability Scan (ns8-cveScan) -->
+        <div v-if="currentCve" class="br-pillar">
+          <div class="br-pillar-header">
+            <div class="br-gap-03">
+              <h6>{{ $t("cve.pillar_title") }}</h6>
+              <NsTag
+                :kind="variantCveTagKind(currentCve)"
+                size="sm"
+                :label="variantCveLabel(currentCve)"
+              />
+              <NsTag
+                v-if="currentCve.status === 'partial'"
+                kind="warm-gray"
+                size="sm"
+                :label="
+                  $t('cve.partial_badge', {
+                    scanned: currentCve.images_scanned,
+                    total: currentCve.images_total,
+                  })
+                "
+              />
+            </div>
+            <cv-link
+              v-if="isSafeUrl(currentCve.report_url)"
+              :href="currentCve.report_url"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ $t("cve.open_full_report") }} ↗
+            </cv-link>
+          </div>
+
+          <div class="br-meta-strip br-mb-03">
+            <span v-if="currentCve.scanned_version">
+              {{
+                $t("cve.scanned_version", {
+                  version: currentCve.scanned_version,
+                })
+              }}
+            </span>
+            <span
+              v-if="
+                currentCve.max_cvss !== null &&
+                currentCve.max_cvss !== undefined
+              "
+            >
+              {{ $t("cve.max_cvss", { score: currentCve.max_cvss }) }}
+            </span>
+            <span v-if="cveScanTimestamp">
+              {{
+                $t("cve.last_scan", { date: formatShortDate(cveScanTimestamp) })
+              }}
+            </span>
+            <span v-if="currentCveCounts.unique_cves > 0">
+              {{
+                $t("cve.unique_cves_count", {
+                  count: currentCveCounts.unique_cves,
+                })
+              }}
+            </span>
+          </div>
+
+          <div class="br-cve-sev-grid">
+            <div class="br-cve-sev-box is-kev">
+              <div class="br-metric-label">{{ $t("cve.sev_kev") }}</div>
+              <div class="br-metric-val">{{ currentCveCounts.kev }}</div>
+            </div>
+            <div class="br-cve-sev-box is-crit">
+              <div class="br-metric-label">{{ $t("cve.sev_critical") }}</div>
+              <div class="br-metric-val">{{ currentCveCounts.CRITICAL }}</div>
+            </div>
+            <div class="br-cve-sev-box is-high">
+              <div class="br-metric-label">{{ $t("cve.sev_high") }}</div>
+              <div class="br-metric-val">{{ currentCveCounts.HIGH }}</div>
+            </div>
+            <div class="br-cve-sev-box is-med">
+              <div class="br-metric-label">{{ $t("cve.sev_med_low") }}</div>
+              <div class="br-metric-val">
+                {{ currentCveCounts.MEDIUM + currentCveCounts.LOW }}
+              </div>
+            </div>
+            <div class="br-cve-sev-box is-fix">
+              <div class="br-metric-label">{{ $t("cve.sev_fixable") }}</div>
+              <div class="br-metric-val">{{ currentCveCounts.fixable }}</div>
+            </div>
+          </div>
+
+          <!-- Per-image scan breakdown -->
+          <div
+            v-if="currentCve.images && currentCve.images.length > 0"
+            class="br-mb-03"
+          >
+            <div class="br-metric-label br-mb-03">
+              {{ $t("cve.scanned_images_title") }}
+            </div>
+            <cv-structured-list condensed>
+              <template slot="headings">
+                <cv-structured-list-heading>{{
+                  $t("cve.col_image")
+                }}</cv-structured-list-heading>
+                <cv-structured-list-heading>{{
+                  $t("cve.col_os")
+                }}</cv-structured-list-heading>
+                <cv-structured-list-heading>{{
+                  $t("cve.col_findings")
+                }}</cv-structured-list-heading>
+              </template>
+              <template slot="items">
+                <cv-structured-list-item
+                  v-for="img in currentCve.images"
+                  :key="img.ref"
+                >
+                  <cv-structured-list-data class="br-mono br-break-word">
+                    <a
+                      v-if="isSafeUrl(img.report_url)"
+                      :href="img.report_url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="br-cve-link"
+                    >
+                      {{ img.ref }} ↗
+                    </a>
+                    <span v-else>{{ img.ref }}</span>
+                  </cv-structured-list-data>
+                  <cv-structured-list-data>
+                    {{ img.os || "-" }}
+                  </cv-structured-list-data>
+                  <cv-structured-list-data>
+                    <NsTag
+                      :kind="variantCveTagKind(img)"
+                      size="sm"
+                      :label="variantCveLabel(img)"
+                    />
+                  </cv-structured-list-data>
+                </cv-structured-list-item>
+              </template>
+            </cv-structured-list>
+          </div>
+
+          <!-- Top prioritized CVEs -->
+          <div
+            v-if="currentCve.top_cves && currentCve.top_cves.length > 0"
+            class="br-mt-04"
+          >
+            <div class="br-metric-label br-mb-03">
+              {{
+                $t("cve.top_cves_title", {
+                  shown: currentCve.top_cves.length,
+                  total:
+                    currentCveCounts.unique_cves || currentCve.top_cves.length,
+                })
+              }}
+            </div>
+            <cv-structured-list condensed>
+              <template slot="headings">
+                <cv-structured-list-heading>{{
+                  $t("cve.col_cve_id")
+                }}</cv-structured-list-heading>
+                <cv-structured-list-heading>{{
+                  $t("cve.col_severity")
+                }}</cv-structured-list-heading>
+                <cv-structured-list-heading>{{
+                  $t("cve.col_cvss")
+                }}</cv-structured-list-heading>
+                <cv-structured-list-heading>{{
+                  $t("cve.col_title")
+                }}</cv-structured-list-heading>
+              </template>
+              <template slot="items">
+                <cv-structured-list-item
+                  v-for="item in currentCve.top_cves"
+                  :key="item.id"
+                >
+                  <cv-structured-list-data class="br-mono">
+                    <a
+                      v-if="isSafeUrl(item.primary_url || item.report_url)"
+                      :href="item.primary_url || item.report_url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="br-cve-link"
+                    >
+                      {{ item.id }} ↗
+                    </a>
+                    <span v-else>{{ item.id }}</span>
+                  </cv-structured-list-data>
+                  <cv-structured-list-data>
+                    <div class="br-gap-03">
+                      <NsTag
+                        :kind="severityTagKind(item.severity)"
+                        size="sm"
+                        :label="item.severity"
+                      />
+                      <NsTag
+                        v-if="item.kev"
+                        kind="red"
+                        size="sm"
+                        :label="$t('cve.kev_tag')"
+                      />
+                    </div>
+                  </cv-structured-list-data>
+                  <cv-structured-list-data class="br-mono">
+                    {{
+                      item.cvss_score !== null && item.cvss_score !== undefined
+                        ? item.cvss_score.toFixed(1)
+                        : "-"
+                    }}
+                  </cv-structured-list-data>
+                  <cv-structured-list-data class="br-cve-title-cell">
+                    {{ item.title || "-" }}
+                  </cv-structured-list-data>
+                </cv-structured-list-item>
+              </template>
+            </cv-structured-list>
+          </div>
+          <p v-else-if="currentCve.status === 'pending'" class="br-muted">
+            {{ $t("cve.pending_explanation") }}
+          </p>
+          <p v-else-if="currentCve.status === 'no_images'" class="br-muted">
+            {{ $t("cve.no_images_explanation") }}
+          </p>
         </div>
 
         <!-- PILLAR 2: Security & Runtime Footprint -->
@@ -514,6 +780,12 @@ import {
   qualityGradeTagKind,
   recommendedVariantIndex,
 } from "@/utils/qualityGates";
+import {
+  cveCounts,
+  cveSeverityTagKind,
+  cveTagKind,
+  formatCveShortLabel,
+} from "@/utils/cveStatus";
 
 export default {
   name: "DiscoverAppModal",
@@ -539,6 +811,10 @@ export default {
       type: String,
       default: "",
     },
+    cveMeta: {
+      type: Object,
+      default: null,
+    },
   },
   data() {
     return {
@@ -560,6 +836,19 @@ export default {
     },
     currentQuality() {
       return getVariantQuality(this.currentVariant);
+    },
+    currentCve() {
+      return (this.currentVariant && this.currentVariant.cve) || null;
+    },
+    currentCveCounts() {
+      return cveCounts(this.currentCve);
+    },
+    cveScanTimestamp() {
+      return (
+        (this.currentCve && this.currentCve.scanned_at) ||
+        (this.cveMeta && this.cveMeta.generated_at) ||
+        ""
+      );
     },
     displayAppName() {
       if (!this.app) {
@@ -672,6 +961,12 @@ export default {
           url: docs.relnotes_url,
         });
       }
+      if (this.currentCve && isSafeHttpUrl(this.currentCve.report_url)) {
+        out.push({
+          label: this.$t("cve.open_full_report"),
+          url: this.currentCve.report_url,
+        });
+      }
       return out;
     },
     canAct() {
@@ -714,6 +1009,18 @@ export default {
     },
     variantQuality(v) {
       return getVariantQuality(v);
+    },
+    isSafeUrl(url) {
+      return isSafeHttpUrl(url);
+    },
+    variantCveTagKind(cve) {
+      return cveTagKind(cve);
+    },
+    variantCveLabel(cve) {
+      return formatCveShortLabel(cve, (k, p) => this.$t(k, p));
+    },
+    severityTagKind(sev) {
+      return cveSeverityTagKind(sev);
     },
     gradeTagKind(grade) {
       return qualityGradeTagKind(grade);

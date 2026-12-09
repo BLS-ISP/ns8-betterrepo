@@ -106,6 +106,9 @@
               <cv-structured-list-heading>{{
                 $t("repositories.col_apps")
               }}</cv-structured-list-heading>
+              <cv-structured-list-heading v-if="cveEnabled">{{
+                $t("repositories.col_cve")
+              }}</cv-structured-list-heading>
               <cv-structured-list-heading>{{
                 $t("common.actions")
               }}</cv-structured-list-heading>
@@ -173,6 +176,37 @@
                   />
                   <span v-else-if="repo.status">{{ repo.app_count }}</span>
                   <span v-else class="br-muted">-</span>
+                </cv-structured-list-data>
+                <cv-structured-list-data v-if="cveEnabled">
+                  <div v-if="repo.cve" class="br-gap-03">
+                    <NsTag
+                      :kind="repoCveTagKind(repo.cve)"
+                      size="sm"
+                      :label="repoCveLabel(repo.cve)"
+                    />
+                    <a
+                      v-if="safeUrl(repo.cve.report_url)"
+                      :href="repo.cve.report_url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="br-cve-link"
+                    >
+                      {{ $t("cve.repo_scan_link") }} ↗
+                    </a>
+                  </div>
+                  <div v-if="repo.cve" class="br-muted br-mt-04">
+                    {{
+                      $t("cve.repo_coverage", {
+                        scanned:
+                          (repo.cve.apps_scanned || 0) +
+                          (repo.cve.apps_partial || 0),
+                        total: repo.cve.apps_total || 0,
+                      })
+                    }}
+                  </div>
+                  <span v-else class="br-muted">{{
+                    $t("cve.not_indexed")
+                  }}</span>
                 </cv-structured-list-data>
                 <cv-structured-list-data>
                   <div class="br-gap-03">
@@ -275,6 +309,8 @@ import AddRepositoryModal from "@/components/AddRepositoryModal.vue";
 import EditRepositoryModal from "@/components/EditRepositoryModal.vue";
 import CommunityForgesModal from "@/components/CommunityForgesModal.vue";
 import ConsentAddRepoModal from "@/components/ConsentAddRepoModal.vue";
+import { isSafeHttpUrl } from "@/utils/safeUrl";
+import { cveTagKind, formatRepoCveLabel } from "@/utils/cveStatus";
 
 export default {
   name: "Repositories",
@@ -329,6 +365,10 @@ export default {
         []
       );
     },
+    cveEnabled() {
+      const meta = this.overview && this.overview.cve;
+      return Boolean(!meta || meta.enabled !== false);
+    },
   },
   beforeRouteEnter(toRoute, from, next) {
     next((vm) => {
@@ -348,6 +388,15 @@ export default {
   methods: {
     isProtectedRepo(repo) {
       return repo.name === "default" || repo.name === "subscription";
+    },
+    safeUrl(url) {
+      return isSafeHttpUrl(url);
+    },
+    repoCveTagKind(repoCve) {
+      return cveTagKind(repoCve);
+    },
+    repoCveLabel(repoCve) {
+      return formatRepoCveLabel(repoCve, (k, p) => this.$t(k, p));
     },
     tierTagKind(tier) {
       if (tier === "official") {

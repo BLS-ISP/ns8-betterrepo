@@ -134,7 +134,7 @@
 
 .br-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
   gap: $spacing-04;
   margin-bottom: $spacing-05;
 }
@@ -217,6 +217,10 @@
 
   &.is-alert {
     border-left-color: $support-01;
+  }
+
+  &.is-cve {
+    border-left-color: #a2191f;
   }
 }
 
@@ -332,5 +336,109 @@
   max-height: 62vh;
   overflow-y: auto;
   padding-right: $spacing-02;
+
+  .bx--structured-list {
+    margin-bottom: $spacing-04;
+  }
 }
+
+.br-cve-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-02;
+  padding: $spacing-02 $spacing-03;
+  margin-bottom: $spacing-04;
+  background-color: $ui-02;
+  border: 1px solid $ui-03;
+  border-left: 3px solid $ui-04;
+  font-size: 0.75rem;
+
+  &.risk-kev,
+  &.risk-critical {
+    border-left-color: $support-01;
+    background-color: #fff1f1;
+  }
+
+  &.risk-high {
+    border-left-color: #d02670;
+    background-color: #fff0f7;
+  }
+
+  &.risk-clean,
+  &.risk-no_images {
+    border-left-color: $support-02;
+    background-color: #defbe6;
+  }
+}
+
+.br-cve-link {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: $link-01;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.br-cve-sev-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: $spacing-03;
+  margin-bottom: $spacing-04;
+}
+
+.br-cve-sev-box {
+  background-color: $ui-01;
+  border: 1px solid $ui-03;
+  border-top: 3px solid $ui-04;
+  padding: $spacing-03;
+
+  &.is-kev {
+    border-top-color: #750e13;
+  }
+
+  &.is-crit {
+    border-top-color: $support-01;
+  }
+
+  &.is-high {
+    border-top-color: #d02670;
+  }
+
+  &.is-med {
+    border-top-color: #8a3ffc;
+  }
+
+  &.is-fix {
+    border-top-color: $support-02;
+  }
+}
+
+.br-cve-repo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-03;
+}
+
+.br-cve-repo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-02;
+  padding: 2px $spacing-03;
+  border: 1px solid $ui-03;
+  background-color: $ui-01;
+  font-size: 0.75rem;
+}
+
+.br-cve-title-cell {
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
 

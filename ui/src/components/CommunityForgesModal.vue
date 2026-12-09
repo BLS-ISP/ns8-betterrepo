@@ -33,6 +33,9 @@
             $t("repositories.col_apps")
           }}</cv-structured-list-heading>
           <cv-structured-list-heading>{{
+            $t("repositories.col_cve")
+          }}</cv-structured-list-heading>
+          <cv-structured-list-heading>{{
             $t("repositories.col_status")
           }}</cv-structured-list-heading>
           <cv-structured-list-heading></cv-structured-list-heading>
@@ -47,6 +50,25 @@
             </cv-structured-list-data>
             <cv-structured-list-data>
               {{ forge.app_count }}
+            </cv-structured-list-data>
+            <cv-structured-list-data>
+              <div v-if="forge.cve" class="br-gap-03">
+                <NsTag
+                  :kind="forgeCveTagKind(forge.cve)"
+                  size="sm"
+                  :label="forgeCveLabel(forge.cve)"
+                />
+                <a
+                  v-if="safeUrl(forge.cve.report_url)"
+                  :href="forge.cve.report_url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="br-cve-link"
+                >
+                  {{ $t("cve.repo_scan_link") }} ↗
+                </a>
+              </div>
+              <span v-else class="br-muted">-</span>
             </cv-structured-list-data>
             <cv-structured-list-data>
               <NsTag
@@ -91,6 +113,8 @@
 
 <script>
 import Add20 from "@carbon/icons-vue/es/add/20";
+import { isSafeHttpUrl } from "@/utils/safeUrl";
+import { cveTagKind, formatRepoCveLabel } from "@/utils/cveStatus";
 
 export default {
   name: "CommunityForgesModal",
@@ -108,6 +132,17 @@ export default {
     return {
       Add20,
     };
+  },
+  methods: {
+    safeUrl(url) {
+      return isSafeHttpUrl(url);
+    },
+    forgeCveTagKind(cve) {
+      return cveTagKind(cve);
+    },
+    forgeCveLabel(cve) {
+      return formatRepoCveLabel(cve, (k, p) => this.$t(k, p));
+    },
   },
 };
 </script>

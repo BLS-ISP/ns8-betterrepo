@@ -130,7 +130,23 @@
       </cv-row>
 
       <template v-else>
-        <!-- Clickable Quality Gate Summary Strip -->
+        <cv-row v-if="cveMeta && cveMeta.enabled && cveMeta.fetch_error">
+          <cv-column>
+            <NsInlineNotification
+              kind="warning"
+              :title="$t('cve.feed_unreachable_title')"
+              :description="
+                $t('cve.feed_unreachable_desc', {
+                  error: cveMeta.fetch_error,
+                })
+              "
+              :showCloseButton="false"
+              class="br-mb-05"
+            />
+          </cv-column>
+        </cv-row>
+
+        <!-- Clickable Quality Gate & CVE Summary Strip -->
         <cv-row v-if="catalogApps.length > 0">
           <cv-column>
             <div class="br-kpi-strip">
@@ -190,6 +206,21 @@
                   {{ $t("quality.kpi_alerts") }}
                 </div>
               </cv-tile>
+              <cv-tile
+                v-if="cveEnabled && hasCveData"
+                light
+                class="br-kpi-tile br-kpi-clickable is-cve"
+                :class="{ 'is-active': selectedCve === 'critical' }"
+                role="button"
+                tabindex="0"
+                @click="toggleCveFilter('critical')"
+                @keydown.enter.prevent="toggleCveFilter('critical')"
+              >
+                <div class="br-kpi-value">{{ qualitySummary.cveCritical }}</div>
+                <div class="br-kpi-label">
+                  {{ $t("cve.kpi_critical") }}
+                </div>
+              </cv-tile>
             </div>
           </cv-column>
         </cv-row>
@@ -229,6 +260,34 @@
                     }}</cv-select-option>
                     <cv-select-option value="alerts">{{
                       $t("quality.filter_alerts")
+                    }}</cv-select-option>
+                  </cv-select>
+                </div>
+                <div v-if="cveEnabled" class="br-toolbar-filter">
+                  <cv-select
+                    v-model="selectedCve"
+                    :label="$t('cve.filter_label')"
+                  >
+                    <cv-select-option value="">{{
+                      $t("cve.filter_all")
+                    }}</cv-select-option>
+                    <cv-select-option value="clean">{{
+                      $t("cve.filter_clean")
+                    }}</cv-select-option>
+                    <cv-select-option value="no_critical">{{
+                      $t("cve.filter_no_critical")
+                    }}</cv-select-option>
+                    <cv-select-option value="critical">{{
+                      $t("cve.filter_critical")
+                    }}</cv-select-option>
+                    <cv-select-option value="kev">{{
+                      $t("cve.filter_kev")
+                    }}</cv-select-option>
+                    <cv-select-option value="high_plus">{{
+                      $t("cve.filter_high_plus")
+                    }}</cv-select-option>
+                    <cv-select-option value="pending">{{
+                      $t("cve.filter_pending")
                     }}</cv-select-option>
                   </cv-select>
                 </div>
@@ -289,6 +348,9 @@
                   <cv-select v-model="sortBy" :label="$t('discover.sort_by')">
                     <cv-select-option value="quality">{{
                       $t("discover.sort_quality")
+                    }}</cv-select-option>
+                    <cv-select-option v-if="cveEnabled" value="cve_safe">{{
+                      $t("cve.sort_lowest_risk")
                     }}</cv-select-option>
                     <cv-select-option value="updated">{{
                       $t("discover.sort_updated")
@@ -424,6 +486,41 @@
                         })
                       }}
                     </div>
+                  </div>
+
+                  <!-- CVE Security Scan Strip (ns8-cveScan) -->
+                  <div
+                    v-if="primaryVariant(app).cve"
+                    class="br-cve-strip"
+                    :class="'risk-' + variantCveRisk(primaryVariant(app).cve)"
+                  >
+                    <div class="br-gap-03">
+                      <NsTag
+                        :kind="variantCveTagKind(primaryVariant(app).cve)"
+                        size="sm"
+                        :label="variantCveLabel(primaryVariant(app).cve)"
+                      />
+                      <span
+                        v-if="primaryVariant(app).cve.status === 'partial'"
+                        class="br-muted"
+                      >
+                        {{
+                          $t("cve.partial_short", {
+                            scanned: primaryVariant(app).cve.images_scanned,
+                            total: primaryVariant(app).cve.images_total,
+                          })
+                        }}
+                      </span>
+                    </div>
+                    <a
+                      v-if="safeUrl(primaryVariant(app).cve.report_url)"
+                      :href="primaryVariant(app).cve.report_url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="br-cve-link"
+                    >
+                      {{ $t("cve.scanner_link_short") }} ↗
+                    </a>
                   </div>
 
                   <div class="br-tag-row">
@@ -600,6 +697,26 @@
                   </div>
                 </div>
                 <p class="br-app-desc">{{ moduleDescription(mod) }}</p>
+                <div
+                  v-if="mod.cve"
+                  class="br-cve-strip"
+                  :class="'risk-' + variantCveRisk(mod.cve)"
+                >
+                  <NsTag
+                    :kind="variantCveTagKind(mod.cve)"
+                    size="sm"
+                    :label="variantCveLabel(mod.cve)"
+                  />
+                  <a
+                    v-if="safeUrl(mod.cve.report_url)"
+                    :href="mod.cve.report_url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="br-cve-link"
+                  >
+                    {{ $t("cve.scanner_link_short") }} ↗
+                  </a>
+                </div>
                 <div class="br-tag-row">
                   <NsTag
                     kind="blue"
@@ -677,6 +794,7 @@
       :app="selectedCatalogApp"
       :forgeMap="forgeMap"
       :leaderCoreVersion="leaderCoreVersion"
+      :cveMeta="cveMeta"
       @hide="showDiscoverModal = false"
       @install-variant="onInstallVariant"
       @enable-forge-and-install="onEnableForgeAndInstall"
@@ -723,6 +841,14 @@ import {
   lastReleaseTimestamp,
   variantHasHealthAlert,
 } from "@/utils/qualityGates";
+import {
+  compareCveRiskAsc,
+  cveHasCriticalOrKev,
+  cveMatchesFilter,
+  cveRiskLevel,
+  cveTagKind,
+  formatCveShortLabel,
+} from "@/utils/cveStatus";
 
 export default {
   name: "Discover",
@@ -747,6 +873,7 @@ export default {
       activeMode: "catalog",
       searchQuery: "",
       selectedQuality: "",
+      selectedCve: "",
       selectedCategory: "",
       selectedForge: "",
       selectedTier: "",
@@ -772,6 +899,17 @@ export default {
     catalog() {
       return (this.overview && this.overview.catalog) || null;
     },
+    cveMeta() {
+      return (this.overview && this.overview.cve) || null;
+    },
+    cveEnabled() {
+      return Boolean(!this.cveMeta || this.cveMeta.enabled !== false);
+    },
+    hasCveData() {
+      return this.catalogApps.some((app) =>
+        Boolean(this.primaryVariant(app).cve)
+      );
+    },
     leaderCoreVersion() {
       return (this.overview && this.overview.leader_core_version) || "";
     },
@@ -793,6 +931,7 @@ export default {
       let silver = 0;
       let basic = 0;
       let alerts = 0;
+      let cveCritical = 0;
       for (const app of this.catalogApps) {
         const pv = this.primaryVariant(app);
         const q = getVariantQuality(pv);
@@ -806,8 +945,11 @@ export default {
         if (variantHasHealthAlert(pv)) {
           alerts += 1;
         }
+        if (cveHasCriticalOrKev(pv.cve)) {
+          cveCritical += 1;
+        }
       }
-      return { gold, silver, basic, alerts };
+      return { gold, silver, basic, alerts, cveCritical };
     },
     availableModules() {
       return (this.overview && this.overview.available_modules) || [];
@@ -880,6 +1022,9 @@ export default {
             return false;
           }
         }
+        if (this.selectedCve && !cveMatchesFilter(pv.cve, this.selectedCve)) {
+          return false;
+        }
         if (
           this.selectedCategory &&
           !(app.categories || []).includes(this.selectedCategory)
@@ -907,6 +1052,14 @@ export default {
             ...variants.map((v) => v.source || ""),
             ...variants.map((v) => v.developer || ""),
             ...variants.map((v) => (v.description && v.description.en) || ""),
+            ...variants.flatMap((v) =>
+              v.cve && Array.isArray(v.cve.kev_cve_ids) ? v.cve.kev_cve_ids : []
+            ),
+            ...variants.flatMap((v) =>
+              v.cve && Array.isArray(v.cve.top_cves)
+                ? v.cve.top_cves.map((c) => c.id)
+                : []
+            ),
           ]
             .join(" ")
             .toLowerCase();
@@ -933,6 +1086,17 @@ export default {
           (a, b) =>
             (Number(this.primaryVariant(b).stars) || 0) -
               (Number(this.primaryVariant(a).stars) || 0) ||
+            this.appDisplayName(a).localeCompare(this.appDisplayName(b))
+        );
+      } else if (this.sortBy === "cve_safe") {
+        sorted.sort(
+          (a, b) =>
+            compareCveRiskAsc(
+              this.primaryVariant(a).cve,
+              this.primaryVariant(b).cve
+            ) ||
+            getVariantQuality(this.primaryVariant(b)).passed -
+              getVariantQuality(this.primaryVariant(a)).passed ||
             this.appDisplayName(a).localeCompare(this.appDisplayName(b))
         );
       } else if (this.sortBy === "updated") {
@@ -1026,6 +1190,21 @@ export default {
     },
     toggleQualityFilter(grade) {
       this.selectedQuality = this.selectedQuality === grade ? "" : grade;
+    },
+    toggleCveFilter(mode) {
+      this.selectedCve = this.selectedCve === mode ? "" : mode;
+    },
+    safeUrl(url) {
+      return isSafeHttpUrl(url);
+    },
+    variantCveRisk(cve) {
+      return cveRiskLevel(cve);
+    },
+    variantCveTagKind(cve) {
+      return cveTagKind(cve);
+    },
+    variantCveLabel(cve) {
+      return formatCveShortLabel(cve, (k, p) => this.$t(k, p));
     },
     refreshAll() {
       this.loadOverview({ includeCatalog: true, forceRefresh: true });

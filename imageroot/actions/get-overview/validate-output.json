@@ -35,6 +35,9 @@
     "installed_apps": {
       "type": "array"
     },
+    "cve": {
+      "type": "object"
+    },
     "catalog": {
       "type": "object"
     }

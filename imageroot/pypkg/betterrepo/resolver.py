@@ -14,7 +14,7 @@ import urllib.parse
 import agent
 import semver
 
-from . import catalog, state
+from . import catalog, cvescan, state
 
 REPODATA_CACHE_TTL = 3600
 REPODATA_ERROR_TTL = 60
@@ -594,11 +594,24 @@ def build_overview(rdb, include_catalog=True, force_refresh=False, module_id=Non
                 repo_modules[rname] = mods
                 repo_errors[rname] = err
 
+    cve_meta, cve_index = cvescan.build_cve_context(
+        rdb,
+        cfg,
+        force_refresh=force_refresh,
+        module_id=module_id,
+    )
+    forge_cve_url_map = cvescan.build_forge_url_map(cve_index) if cve_index else {}
+
     repo_by_name = {r["name"]: r for r in repos}
     for r in repos:
         if r["status"]:
             r["app_count"] = len(repo_modules.get(r["name"], []))
             r["fetch_error"] = repo_errors.get(r["name"], "")
+        r["cve"] = cvescan.lookup_forge_cve(
+            cve_index,
+            repo_url=r["url"],
+            url_map=forge_cve_url_map,
+        )
 
     # Merge repository packages in strict (priority, name) descending order while
     # preserving every repository's own package record losslessly.
@@ -646,6 +659,25 @@ def build_overview(rdb, include_catalog=True, force_refresh=False, module_id=Non
             if primary_offer["versions"]
             else (primary_offer["all_versions"][0] if primary_offer["all_versions"] else None)
         )
+        mod_cve = cvescan.lookup_app_cve(
+            cve_index,
+            source=source,
+            module_id=primary_pkg["id"],
+        )
+        ver_cve_map = cvescan.lookup_version_cve_map(cve_index, source)
+        if ver_cve_map:
+            for offer in offers:
+                for vlist_key in ("versions", "all_versions"):
+                    for vitem in offer.get(vlist_key) or []:
+                        vc = ver_cve_map.get(str(vitem.get("tag") or ""))
+                        if vc:
+                            vitem["cve"] = {
+                                "status": vc["status"],
+                                "max_severity": vc["max_severity"],
+                                "risk_level": vc["risk_level"],
+                                "counts": vc["counts"],
+                            }
+
         mod_entry = {
             "id": primary_pkg["id"],
             "name": primary_pkg.get("name") or primary_pkg["id"],
@@ -667,6 +699,7 @@ def build_overview(rdb, include_catalog=True, force_refresh=False, module_id=Non
             "repositories": offers,
             "installed": inst_list,
             "install_destinations": _build_install_destinations(nodes, inst_list, top_ver),
+            "cve": mod_cve,
         }
         if "no_version_reason" in primary_offer:
             mod_entry["no_version_reason"] = primary_offer["no_version_reason"]
@@ -743,6 +776,35 @@ def build_overview(rdb, include_catalog=True, force_refresh=False, module_id=Non
             inst_is_rootfull = ("rootfull" in inst["flags"]) or (
                 bool(mod_meta["rootfull"]) if mod_meta else False
             )
+            inst_cve = cvescan.lookup_app_cve(
+                cve_index,
+                source=source,
+                module_id=inst["module"],
+                installed_version=inst["version"],
+            )
+            inst_ver_cve_map = cvescan.lookup_version_cve_map(cve_index, source)
+            if inst_ver_cve_map:
+                for av in available_versions:
+                    vc = inst_ver_cve_map.get(str(av.get("tag") or ""))
+                    if vc:
+                        av["cve"] = {
+                            "status": vc["status"],
+                            "max_severity": vc["max_severity"],
+                            "risk_level": vc["risk_level"],
+                            "counts": vc["counts"],
+                        }
+                for ioffer in instance_offers:
+                    for av in ioffer.get("available_versions") or []:
+                        if "cve" in av:
+                            continue
+                        vc = inst_ver_cve_map.get(str(av.get("tag") or ""))
+                        if vc:
+                            av["cve"] = {
+                                "status": vc["status"],
+                                "max_severity": vc["max_severity"],
+                                "risk_level": vc["risk_level"],
+                                "counts": vc["counts"],
+                            }
 
             installed_apps.append(
                 {
@@ -769,6 +831,7 @@ def build_overview(rdb, include_catalog=True, force_refresh=False, module_id=Non
                     "testing_update": testing_update_str,
                     "available_versions": available_versions,
                     "offers": instance_offers,
+                    "cve": inst_cve,
                 }
             )
 
@@ -782,6 +845,7 @@ def build_overview(rdb, include_catalog=True, force_refresh=False, module_id=Non
         "repositories": repos,
         "available_modules": available_modules,
         "installed_apps": installed_apps,
+        "cve": cve_meta,
     }
     if include_catalog:
         overview["catalog"] = catalog.build_catalog_view(
@@ -793,5 +857,6 @@ def build_overview(rdb, include_catalog=True, force_refresh=False, module_id=Non
             has_sub,
             force_refresh=force_refresh,
             module_id=module_id,
+            cve_index=cve_index,
         )
     return overview

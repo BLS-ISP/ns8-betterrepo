@@ -4,7 +4,8 @@ BetterRepo brings community application discovery, numeric repository priorities
 
 ## Why BetterRepo?
 
-- **Community App Discovery (`ns8-apps` + custom catalogs):** Browse 240+ apps across 15+ community forges with category/forge/tier filters, multi-variant comparison, 9-check quality score, screenshots, permission breakdown, and one-click repository consent + installation.
+- **Community App Discovery (`ns8-apps` + custom catalogs):** Browse 240+ apps across 15+ community forges with category/forge/tier filters, multi-variant comparison, 9-check quality gate meter, screenshots, permission breakdown, and one-click repository consent + installation.
+- **Integrated CVE Security Scanning (`BLS-ISP/ns8-cveScan`):** Automatically enriches every catalog variant, configured repository, community forge, and installed cluster instance with Trivy SBOM & CISA KEV vulnerability summaries, severity filters, lowest-risk sorting, per-image breakdowns, prioritized CVE lists, and direct links to per-app and per-repository reports on `ns8-cveScan` (configurable HTTPS endpoint; zero outbound requests when disabled).
 - **No More `Z → A` Repository Shadowing:** Assign explicit numeric priorities (`0–1000`, defaults: Official `100`, NethForge `80`, Community `50`) and inspect **every** repository's versions without lower-priority offers being silently dropped.
 - **Full Subversion Selection (Install & Update):** Install any compatible version or subversion from any configured repository, and update installed instances to any server-validated (`min-from` & worker-node `min-core`) target tag.
 - **Per-Instance Repository Pinning & Version Tracks:** Pin any instance to a specific repository and/or follow `Latest`, `<major>.x`, `<major>.<minor>.x`, or `=<semver>` tracks.
@@ -52,8 +53,8 @@ All BetterRepo settings, numeric repository priorities, per-instance repository 
 # Read BetterRepo configuration
 api-cli run module/betterrepo1/get-configuration
 
-# Configure catalog settings
-api-cli run module/betterrepo1/configure-module --data '{"catalog_enabled":true,"catalog_url":"https://nethserver.github.io/ns8-apps/catalog.json","show_testing_by_default":false,"auto_pin_on_install":true}'
+# Configure catalog and CVE scanner settings
+api-cli run module/betterrepo1/configure-module --data '{"catalog_enabled":true,"catalog_url":"https://nethserver.github.io/ns8-apps/catalog.json","cve_enabled":true,"cve_url":"https://bls-isp.github.io/ns8-cveScan/cve-report.json","show_testing_by_default":false,"auto_pin_on_install":true}'
 
 # Fetch unified cluster overview (repositories, installed apps, available apps, optional catalog)
 api-cli run module/betterrepo1/get-overview --data '{"include_catalog":true,"force_refresh":false}'
@@ -93,6 +94,7 @@ remove-module --no-preserve betterrepo1
 ## Credits
 
 Community catalog powered by [NethServer/ns8-apps](https://github.com/NethServer/ns8-apps) (created by `@stephdl` and the NethServer community).
+Automated container CVE vulnerability feed powered by [BLS-ISP/ns8-cveScan](https://github.com/BLS-ISP/ns8-cveScan) ([live dashboard](https://bls-isp.github.io/ns8-cveScan/)).
 
 ## License
 

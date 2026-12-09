@@ -139,7 +139,7 @@ def _install_fake_agent(rdb, env_store=None, status_log=None):
 _BOOT_RDB = FakeRedis()
 _install_fake_agent(_BOOT_RDB)
 
-from betterrepo import catalog, resolver, state  # noqa: E402
+from betterrepo import catalog, cvescan, resolver, state  # noqa: E402
 
 
 class FakeResponse:
@@ -262,6 +262,8 @@ def test_state_backup_and_restore_roundtrip(tmp_path, monkeypatch):
         rdb1,
         catalog_enabled=False,
         catalog_url="https://custom.example.org/catalog.json",
+        cve_enabled=False,
+        cve_url="https://custom.example.org/cve-report.json",
         show_testing_by_default=True,
         auto_pin_on_install=False,
     )
@@ -279,6 +281,8 @@ def test_state_backup_and_restore_roundtrip(tmp_path, monkeypatch):
     cfg2 = state.get_config(rdb2)
     assert cfg2["catalog_enabled"] is False
     assert cfg2["catalog_url"] == "https://custom.example.org/catalog.json"
+    assert cfg2["cve_enabled"] is False
+    assert cfg2["cve_url"] == "https://custom.example.org/cve-report.json"
     assert cfg2["show_testing_by_default"] is True
     assert cfg2["auto_pin_on_install"] is False
     assert state.get_repo_priorities(rdb2) == {"mrmarkuz": "85"}
@@ -361,7 +365,7 @@ def test_orphaned_installed_rootfull_flag_preserved(tmp_path, monkeypatch):
     monkeypatch.setenv("MODULE_ID", "betterrepo1")
     rdb = FakeRedis()
     _seed_cluster(rdb, subscribed=True, core_ver="3.6.0")
-    state.set_config(rdb, catalog_enabled=False)
+    state.set_config(rdb, catalog_enabled=False, cve_enabled=False)
 
     # Installed rootfull instance whose source is not present in any enabled repository
     rdb.hset("cluster/module_node", "customrf1", "1")
@@ -394,7 +398,7 @@ def test_lossless_multi_repo_priority_rootfull_freedom_and_instance_pinning(tmp_
     rdb.hset("cluster/repository/z_repo", mapping={"url": "https://z.example.org/ns8/", "status": "1", "testing": "0"})
     rdb.hset("cluster/repository/a_repo", mapping={"url": "https://a.example.org/ns8/", "status": "1", "testing": "0"})
     state.set_repo_priority(rdb, "a_repo", 90)
-    state.set_config(rdb, catalog_enabled=False)
+    state.set_config(rdb, catalog_enabled=False, cve_enabled=False)
 
     # Installed instances:
     # 1) glpi1 on node 1 at 1.1.0, pinned to z_repo on track 1.x
@@ -617,6 +621,289 @@ def test_evaluate_variant_quality_gates_and_staleness():
     assert qa["is_stale"] is False
 
 
+def test_cvescan_compaction_matching_disabled_mode_and_overview_linkage(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("MODULE_ID", "betterrepo1")
+    rdb = FakeRedis()
+    _seed_cluster(rdb, subscribed=True, core_ver="3.6.0")
+
+    # 1. Disabled CVE scanner must make zero HTTP requests
+    cfg_off = state.set_config(rdb, catalog_enabled=False, cve_enabled=False)
+    with mock.patch.object(catalog, "get_http_session", side_effect=AssertionError("Should not fetch")):
+        meta_off, idx_off = cvescan.build_cve_context(rdb, cfg_off)
+    assert meta_off["enabled"] is False
+    assert idx_off is None
+
+    # 2. Dashboard URL & deep-link derivation
+    assert (
+        cvescan.derive_dashboard_url("https://bls-isp.github.io/ns8-cveScan/cve-report.json")
+        == "https://bls-isp.github.io/ns8-cveScan/"
+    )
+    assert (
+        cvescan.build_app_report_url("https://bls-isp.github.io/ns8-cveScan/", "BLS-ISP", "proxmox")
+        == "https://bls-isp.github.io/ns8-cveScan/#/app/BLS-ISP/proxmox"
+    )
+    assert (
+        cvescan.build_forge_report_url("https://bls-isp.github.io/ns8-cveScan/", "BLS-ISP")
+        == "https://bls-isp.github.io/ns8-cveScan/#/apps?forge=BLS-ISP"
+    )
+
+    # 3. Full end-to-end linkage across repositories, catalog variants, available modules, and installed instances
+    rdb.hset(
+        "cluster/repository/subscription",
+        mapping={"url": "https://subscription.nethserver.com/distfeed/", "status": "1", "testing": "0"},
+    )
+    rdb.hset(
+        "cluster/repository/bls-isp",
+        mapping={"url": "https://raw.githubusercontent.com/BLS-ISP/ns8-nethforge/repomd/ns8/updates/", "status": "1", "testing": "0"},
+    )
+    rdb.hset("cluster/module_node", mapping={"proxmox1": "1", "mail1": "1"})
+    rdb.hset("module/proxmox1/environment", mapping={"IMAGE_URL": "ghcr.io/bls-isp/proxmox:1.0.0", "IMAGE_DIGEST": "sha256:p1"})
+    rdb.hset("module/mail1/environment", mapping={"IMAGE_URL": "ghcr.io/nethserver/mail:1.5.0", "IMAGE_DIGEST": "sha256:m1"})
+
+    state.set_config(rdb, catalog_enabled=True, cve_enabled=True)
+
+    sample_cve_report = {
+        "schema_version": "1.0.0",
+        "generated_at": "2026-12-09T17:52:28+00:00",
+        "scanner": {"tool": "trivy", "version": "0.61.0", "db_updated_at": "2026-12-09T12:00:00Z", "kev_enabled": True},
+        "summary": {
+            "forges_total": 2,
+            "apps_total": 2,
+            "variants_total": 2,
+            "images_total": 2,
+            "images_scanned": 2,
+            "images_pending": 0,
+            "images_failed": 0,
+            "apps_with_critical": 1,
+            "apps_with_high": 1,
+            "apps_with_kev": 1,
+            "apps_clean": 1,
+            "apps_incomplete": 0,
+            "unique_cves": 2,
+            "unique_kev_cves": 1,
+            "severity_totals": {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0},
+            "fixable_totals": {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0},
+        },
+        "forges": [
+            {
+                "id": "nethserver",
+                "name": "NethServer (default)",
+                "kind": "official",
+                "url": "https://distfeed.nethserver.org/ns8/updates/",
+                "alt_url": None,
+                "homepage": "https://github.com/NethServer/ns8-repomd",
+                "repodata_status": "ok",
+                "app_count": 1,
+            },
+            {
+                "id": "BLS-ISP",
+                "name": "BLS-ISP/ns8-nethforge",
+                "kind": "community",
+                "url": "https://raw.githubusercontent.com/BLS-ISP/ns8-nethforge/repomd/ns8/updates/",
+                "alt_url": None,
+                "homepage": "https://github.com/BLS-ISP/ns8-nethforge",
+                "repodata_status": "ok",
+                "app_count": 1,
+            },
+        ],
+        "cves": {
+            "CVE-2026-9999": {
+                "id": "CVE-2026-9999",
+                "severity": "HIGH",
+                "cvss_score": 8.1,
+                "title": "Sample high vulnerability",
+                "primary_url": "https://avd.aquasec.com/nvd/cve-2026-9999",
+                "kev": False,
+            },
+            "CVE-2026-0001": {
+                "id": "CVE-2026-0001",
+                "severity": "CRITICAL",
+                "cvss_score": 9.8,
+                "title": "Actively exploited RCE",
+                "primary_url": "https://avd.aquasec.com/nvd/cve-2026-0001",
+                "kev": True,
+                "kev_ransomware": "Known",
+            },
+        },
+        "images": {
+            "docker.io/bls/proxmox-proxy:1.0": {
+                "ref": "docker.io/bls/proxmox-proxy:1.0",
+                "status": "scanned",
+                "os": "debian 12",
+                "scanned_at": "2026-12-09T17:50:00+00:00",
+                "counts": {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0, "total": 2, "fixable": 2, "kev": 1},
+                "cve_ids": ["CVE-2026-9999", "CVE-2026-0001"],
+            },
+            "ghcr.io/nethserver/mail-postfix:1.5": {
+                "ref": "ghcr.io/nethserver/mail-postfix:1.5",
+                "status": "scanned",
+                "os": "alpine 3.21",
+                "scanned_at": "2026-12-09T17:51:00+00:00",
+                "counts": {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0, "total": 0, "fixable": 0, "kev": 0},
+                "cve_ids": [],
+            },
+        },
+        "apps": [
+            {
+                "id": "proxmox",
+                "module_id": "proxmox",
+                "name": "Proxmox",
+                "developer": "BLS-ISP",
+                "kind": "community",
+                "forges": ["BLS-ISP"],
+                "source": "ghcr.io/bls-isp/proxmox",
+                "scanned_version": "1.1.0",
+                "status": "scanned",
+                "images": ["docker.io/bls/proxmox-proxy:1.0"],
+                "versions_scanned": [
+                    {
+                        "tag": "1.1.0",
+                        "channel": "stable",
+                        "status": "scanned",
+                        "images": ["docker.io/bls/proxmox-proxy:1.0"],
+                        "counts": {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0, "total": 0, "unique_cves": 0, "fixable": 0, "kev": 0},
+                        "max_cvss": None,
+                        "max_severity": "NONE",
+                    },
+                    {
+                        "tag": "1.0.0",
+                        "channel": "stable",
+                        "status": "scanned",
+                        "images": ["docker.io/bls/proxmox-proxy:1.0"],
+                        "counts": {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0, "total": 2, "unique_cves": 2, "fixable": 2, "kev": 1},
+                        "max_cvss": 9.8,
+                        "max_severity": "CRITICAL",
+                    },
+                ],
+                "counts": {"CRITICAL": 1, "HIGH": 1, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0, "total": 2, "unique_cves": 2, "fixable": 2, "kev": 1},
+                "max_cvss": 9.8,
+                "max_severity": "CRITICAL",
+                "kev_cve_ids": ["CVE-2026-0001"],
+            },
+            {
+                "id": "mail",
+                "module_id": "mail",
+                "name": "Mail",
+                "developer": "NethServer",
+                "kind": "official",
+                "forges": ["nethserver"],
+                "source": "ghcr.io/nethserver/mail",
+                "scanned_version": "1.5.0",
+                "status": "scanned",
+                "images": ["ghcr.io/nethserver/mail-postfix:1.5"],
+                "versions_scanned": [
+                    {
+                        "tag": "1.5.0",
+                        "channel": "stable",
+                        "status": "scanned",
+                        "images": ["ghcr.io/nethserver/mail-postfix:1.5"],
+                        "counts": {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0, "total": 0, "unique_cves": 0, "fixable": 0, "kev": 0},
+                        "max_cvss": None,
+                        "max_severity": "NONE",
+                    }
+                ],
+                "counts": {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0, "total": 0, "unique_cves": 0, "fixable": 0, "kev": 0},
+                "max_cvss": None,
+                "max_severity": "NONE",
+                "kev_cve_ids": [],
+            },
+        ],
+    }
+
+    sample_catalog = {
+        "generated_at": "2026-12-09T16:00:00Z",
+        "forges": [
+            {"id": "nethserver", "name": "NethServer", "kind": "official", "url": "https://distfeed.nethserver.org/ns8/updates/", "app_count": 1},
+            {"id": "BLS-ISP", "name": "BLS-ISP", "kind": "community", "url": "https://raw.githubusercontent.com/BLS-ISP/ns8-nethforge/repomd/ns8/updates/", "app_count": 1},
+        ],
+        "apps": [
+            {
+                "id": "proxmox",
+                "official": False,
+                "categories": ["system_administration"],
+                "variants": [
+                    {
+                        "name": "Proxmox",
+                        "developer": "BLS-ISP",
+                        "module_id": "proxmox",
+                        "source": "ghcr.io/bls-isp/proxmox",
+                        "forges": ["BLS-ISP"],
+                        "stable": "1.1.0",
+                        "checks": {"docs": True, "logo": True},
+                    }
+                ],
+            }
+        ],
+    }
+
+    repodata_by_host = {
+        "subscription.nethserver.com": [
+            _make_sample_repodata_pkg("mail", "Mail", "ghcr.io/nethserver/mail", ["1.5.0"]),
+        ],
+        "raw.githubusercontent.com": [
+            _make_sample_repodata_pkg("proxmox", "Proxmox", "ghcr.io/bls-isp/proxmox", ["1.1.0", "1.0.0"]),
+        ],
+    }
+
+    class MockFullSession:
+        def __init__(self):
+            self.auth = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, **kw):
+            if "cve-report.json" in url:
+                return FakeResponse(json.dumps(sample_cve_report), status_code=200)
+            if "catalog.json" in url:
+                return FakeResponse(json.dumps(sample_catalog), status_code=200)
+            for host, data in repodata_by_host.items():
+                if host in url:
+                    return FakeResponse(json.dumps(data), status_code=200)
+            return FakeResponse("[]", status_code=200)
+
+    with mock.patch.object(catalog, "get_http_session", return_value=MockFullSession()):
+        overview = resolver.build_overview(rdb, include_catalog=True, force_refresh=True)
+
+    assert overview["cve"]["enabled"] is True
+    assert overview["cve"]["fetch_error"] == ""
+    assert overview["cve"]["summary"]["apps_with_kev"] == 1
+
+    # Repositories directly linked to ns8-cveScan forge reports (including subscription -> nethserver!)
+    repos_by_name = {r["name"]: r for r in overview["repositories"]}
+    assert repos_by_name["subscription"]["cve"]["forge_id"] == "nethserver"
+    assert repos_by_name["subscription"]["cve"]["risk_level"] == "clean"
+    assert repos_by_name["bls-isp"]["cve"]["forge_id"] == "BLS-ISP"
+    assert repos_by_name["bls-isp"]["cve"]["apps_with_kev"] == 1
+    assert repos_by_name["bls-isp"]["cve"]["report_url"] == "https://bls-isp.github.io/ns8-cveScan/#/apps?forge=BLS-ISP"
+
+    # Catalog variant enriched with CVE data + top_cves sorted KEV first + direct repo_links
+    p_var = overview["catalog"]["apps"][0]["variants"][0]
+    assert p_var["cve"]["risk_level"] == "kev"
+    assert p_var["cve"]["top_cves"][0]["id"] == "CVE-2026-0001"
+    assert p_var["cve"]["top_cves"][0]["kev"] is True
+    assert p_var["cve"]["repo_links"][0]["forge_id"] == "BLS-ISP"
+    assert p_var["cve"]["repo_links"][0]["report_url"] == "https://bls-isp.github.io/ns8-cveScan/#/apps?forge=BLS-ISP"
+    assert overview["catalog"]["quality_summary"]["cve_with_kev"] == 1
+
+    # Installed instance matched to exact installed tag 1.0.0 AND upgrade candidate 1.1.0 shows clean CVE summary
+    inst_by_id = {i["id"]: i for i in overview["installed_apps"]}
+    assert inst_by_id["proxmox1"]["cve"]["version_match"] == "exact"
+    assert inst_by_id["proxmox1"]["cve"]["counts"]["kev"] == 1
+    assert inst_by_id["proxmox1"]["available_versions"][0]["tag"] == "1.1.0"
+    assert inst_by_id["proxmox1"]["available_versions"][0]["cve"]["risk_level"] == "clean"
+    assert inst_by_id["mail1"]["cve"]["risk_level"] == "clean"
+
+    # Cache hit works without HTTP & clear_caches deletes cve_cache
+    assert rdb.exists(state.key_cve_cache()) == 1
+    assert state.clear_caches(rdb) >= 2
+    assert rdb.exists(state.key_cve_cache()) == 0
+
+
 def _run_action_script(script_path, rdb, stdin_obj=None):
     _install_fake_agent(rdb)
     stdout_buf = io.StringIO()
@@ -658,10 +945,21 @@ def test_actions_and_json_schemas(tmp_path, monkeypatch):
     assert rc == 2
     assert errs[0]["error"] == "invalid_catalog_url"
 
+    # configure-module validation rejection on http:// cve_url
+    rc, errs = _run_action_script(
+        ACTIONS_DIR / "configure-module" / "10validate",
+        rdb,
+        {"cve_url": "http://insecure.example.org/cve-report.json"},
+    )
+    assert rc == 2
+    assert errs[0]["error"] == "invalid_cve_url"
+
     # configure-module valid
     cfg_payload = {
         "catalog_enabled": False,
         "catalog_url": "",
+        "cve_enabled": False,
+        "cve_url": "",
         "show_testing_by_default": True,
         "auto_pin_on_install": True,
     }

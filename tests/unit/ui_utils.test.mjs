@@ -21,6 +21,15 @@ import {
   recommendedVariantIndex,
   variantHasHealthAlert,
 } from "../../ui/src/utils/qualityGates.js";
+import {
+  compareCveRiskAsc,
+  cveHasCriticalOrKev,
+  cveMatchesFilter,
+  cveRiskLevel,
+  cveTagKind,
+  formatCveShortLabel,
+  formatRepoCveLabel,
+} from "../../ui/src/utils/cveStatus.js";
 
 test("compareSemver follows SemVer 2.0.0 prerelease precedence", () => {
   assert.ok(compareSemver("1.0.0-beta.10", "1.0.0-beta.2") > 0);
@@ -167,4 +176,57 @@ test("qualityGates grades variants, detects staleness, and recommends best varia
     { kind: "community", archived: false, checks: fullChecks, stable: "1.0.0", rootfull: false, stars: 5 },
   ]);
   assert.equal(best, 2);
+});
+
+test("cveStatus classifies risk levels, filters, sorts, and formats badges cleanly", () => {
+  const clean = { status: "scanned", counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, total: 0, kev: 0 } };
+  const zeroImg = { status: "no_images", counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, total: 0, kev: 0 } };
+  const highOnly = { status: "scanned", counts: { CRITICAL: 0, HIGH: 4, MEDIUM: 2, LOW: 0, total: 6, kev: 0 } };
+  const crit = { status: "partial", counts: { CRITICAL: 3, HIGH: 10, MEDIUM: 5, LOW: 0, total: 18, kev: 0 } };
+  const kev = { status: "scanned", counts: { CRITICAL: 2, HIGH: 1, MEDIUM: 0, LOW: 0, total: 3, kev: 1 } };
+  const pending = { status: "pending", counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, total: 0, kev: 0 } };
+
+  assert.equal(cveRiskLevel(clean), "clean");
+  assert.equal(cveRiskLevel(zeroImg), "no_images");
+  assert.equal(cveRiskLevel(highOnly), "high");
+  assert.equal(cveRiskLevel(crit), "critical");
+  assert.equal(cveRiskLevel(kev), "kev");
+  assert.equal(cveRiskLevel(pending), "pending");
+  assert.equal(cveRiskLevel(null), "unscanned");
+
+  assert.equal(cveTagKind(clean), "green");
+  assert.equal(cveTagKind(zeroImg), "teal");
+  assert.equal(cveTagKind(highOnly), "magenta");
+  assert.equal(cveTagKind(crit), "red");
+  assert.equal(cveTagKind(kev), "red");
+  assert.equal(cveTagKind(pending), "gray");
+
+  assert.equal(cveHasCriticalOrKev(kev), true);
+  assert.equal(cveHasCriticalOrKev(crit), true);
+  assert.equal(cveHasCriticalOrKev(highOnly), false);
+  assert.equal(cveHasCriticalOrKev(clean), false);
+
+  assert.equal(cveMatchesFilter(clean, "clean"), true);
+  assert.equal(cveMatchesFilter(zeroImg, "clean"), true);
+  assert.equal(cveMatchesFilter(highOnly, "no_critical"), true);
+  assert.equal(cveMatchesFilter(crit, "no_critical"), false);
+  assert.equal(cveMatchesFilter(kev, "kev"), true);
+  assert.equal(cveMatchesFilter(crit, "kev"), false);
+  assert.equal(cveMatchesFilter(crit, "critical"), true);
+  assert.equal(cveMatchesFilter(pending, "pending"), true);
+
+  const ordered = [null, pending, kev, crit, highOnly, zeroImg, clean].sort(compareCveRiskAsc);
+  assert.deepEqual(
+    ordered.map((x) => cveRiskLevel(x)),
+    ["clean", "no_images", "high", "critical", "kev", "pending", "unscanned"]
+  );
+
+  const fakeT = (k, p = {}) => `${k}:${JSON.stringify(p)}`;
+  assert.match(formatCveShortLabel(kev, fakeT), /^cve\.badge_kev_crit:/);
+  assert.match(formatCveShortLabel(crit, fakeT), /\*$/);
+  assert.match(formatCveShortLabel(clean, fakeT), /^cve\.badge_clean:/);
+  assert.match(
+    formatRepoCveLabel({ apps_with_kev: 1, apps_with_critical: 4, apps_scanned: 6 }, fakeT),
+    /^cve\.repo_badge_kev:/
+  );
 });

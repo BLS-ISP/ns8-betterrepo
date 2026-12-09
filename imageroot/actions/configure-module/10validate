@@ -26,6 +26,18 @@ if "catalog_url" in request and request["catalog_url"] is not None:
             }
         )
 
+if "cve_url" in request and request["cve_url"] is not None:
+    raw_cve_url = str(request["cve_url"]).strip()
+    if raw_cve_url and not state.is_valid_catalog_url(raw_cve_url):
+        errors.append(
+            {
+                "field": "cve_url",
+                "parameter": "cve_url",
+                "value": request["cve_url"],
+                "error": "invalid_cve_url",
+            }
+        )
+
 if errors:
     agent.set_status("validation-failed")
     json.dump(errors, fp=sys.stdout)

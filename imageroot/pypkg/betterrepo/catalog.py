@@ -40,6 +40,7 @@ def get_http_session():
     osession = requests.Session()
     osession.headers = {
         "User-Agent": "ns8-downloader",
+        "Accept-Encoding": "gzip, deflate",
     }
     return osession
 
@@ -321,13 +322,16 @@ def build_catalog_view(
     has_subscription,
     force_refresh=False,
     module_id=None,
+    cve_index=None,
 ):
     """Build the enriched Community App Catalog view.
 
     When config['catalog_enabled'] is False, returns immediately with zero
-    outbound network traffic. Never hard-blocks rootfull apps; flags them
-    with 'rootfull' and 'subscription_rootfull_warning' for transparent UI notice.
+    outbound network traffic. Never hard-blocks rootfull apps or CVE findings;
+    flags them transparently for cluster administrator decision-making.
     """
+    from . import cvescan
+
     result = {
         "enabled": bool(config["catalog_enabled"]),
         "url": config["catalog_url"],
@@ -347,6 +351,12 @@ def build_catalog_view(
             "archived": 0,
             "rootfull": 0,
             "rootless": 0,
+            "cve_scanned": 0,
+            "cve_clean": 0,
+            "cve_with_kev": 0,
+            "cve_with_critical": 0,
+            "cve_with_high": 0,
+            "cve_pending": 0,
         },
         "forges": [],
         "apps": [],
@@ -373,6 +383,7 @@ def build_catalog_view(
             url_to_repo[norm] = repo
 
     assigned_names = list(existing_names)
+    forge_cve_url_map = cvescan.build_forge_url_map(cve_index) if cve_index else {}
     enriched_forges = []
     forge_by_id = {}
     for forge in raw_catalog.get("forges", []):
@@ -416,6 +427,13 @@ def build_catalog_view(
             fcopy["priority"] = suggested_prio
             fcopy["suggested_priority"] = suggested_prio
 
+        fcopy["cve"] = cvescan.lookup_forge_cve(
+            cve_index,
+            forge_id=fcopy["id"],
+            repo_url=fcopy["url"],
+            alt_url=fcopy["alt_url"],
+            url_map=forge_cve_url_map,
+        )
         enriched_forges.append(fcopy)
         forge_by_id[fcopy["id"]] = fcopy
 
@@ -467,6 +485,32 @@ def build_catalog_view(
             vcopy["testing_only"] = testing_only
             vcopy["installed"] = installed_by_source.get(source, [])
             vcopy["quality"] = evaluate_variant_quality(vcopy)
+            vcve = cvescan.lookup_app_cve(
+                cve_index,
+                source=source,
+                developer=vcopy["developer"],
+                module_id=vcopy.get("module_id") or app["id"],
+            )
+            if vcve is not None:
+                repo_links = []
+                for fid in raw_forges:
+                    fg = forge_by_id.get(fid)
+                    if not fg:
+                        continue
+                    fg_cve = fg.get("cve") or {}
+                    repo_links.append(
+                        {
+                            "forge_id": fid,
+                            "forge_name": fg["name"],
+                            "url": fg["url"],
+                            "configured": bool(fg["configured"]),
+                            "enabled": bool(fg["enabled"]),
+                            "local_name": fg.get("local_name"),
+                            "report_url": fg_cve.get("report_url") or "",
+                        }
+                    )
+                vcve["repo_links"] = repo_links
+            vcopy["cve"] = vcve
             enriched_variants.append(vcopy)
 
         if not enriched_variants:
@@ -492,6 +536,22 @@ def build_catalog_view(
             summary["rootfull"] += 1
         else:
             summary["rootless"] += 1
+        pcve = pv.get("cve")
+        if isinstance(pcve, dict):
+            pcounts = pcve.get("counts") or {}
+            pstatus = pcve.get("status")
+            if pstatus in ("scanned", "partial"):
+                summary["cve_scanned"] += 1
+            elif pstatus == "pending":
+                summary["cve_pending"] += 1
+            if pstatus == "scanned" and (pcounts.get("total") or 0) == 0:
+                summary["cve_clean"] += 1
+            if (pcounts.get("kev") or 0) > 0:
+                summary["cve_with_kev"] += 1
+            if (pcounts.get("CRITICAL") or 0) > 0:
+                summary["cve_with_critical"] += 1
+            if (pcounts.get("HIGH") or 0) > 0:
+                summary["cve_with_high"] += 1
 
     generated_at = raw_catalog.get("generated_at")
     result["generated_at"] = generated_at if isinstance(generated_at, str) else None

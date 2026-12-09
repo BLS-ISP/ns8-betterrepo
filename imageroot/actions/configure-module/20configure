@@ -18,10 +18,13 @@ cfg = state.set_config(
     rdb,
     catalog_enabled=request.get("catalog_enabled"),
     catalog_url=request.get("catalog_url"),
+    cve_enabled=request.get("cve_enabled"),
+    cve_url=request.get("cve_url"),
     show_testing_by_default=request.get("show_testing_by_default"),
     auto_pin_on_install=request.get("auto_pin_on_install"),
 )
 
 agent.set_env("BETTERREPO_CATALOG_ENABLED", "1" if cfg["catalog_enabled"] else "0")
+agent.set_env("BETTERREPO_CVE_ENABLED", "1" if cfg["cve_enabled"] else "0")
 agent.dump_env()
 json.dump(cfg, fp=sys.stdout)

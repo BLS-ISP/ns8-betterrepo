@@ -14,6 +14,8 @@ state.set_config(
     rdb,
     catalog_enabled=cfg["catalog_enabled"],
     catalog_url=cfg["catalog_url"],
+    cve_enabled=cfg["cve_enabled"],
+    cve_url=cfg["cve_url"],
     show_testing_by_default=cfg["show_testing_by_default"],
     auto_pin_on_install=cfg["auto_pin_on_install"],
 )
