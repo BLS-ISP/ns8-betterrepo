@@ -11,7 +11,7 @@ set -e
 # Prepare variables for later use
 images=()
 # The image will be pushed to GitHub Container Registry
-repobase="${REPOBASE:-ghcr.io/generablack}"
+repobase="${REPOBASE:-ghcr.io/bls-isp}"
 # Configure the image name
 reponame="betterrepo"
 # Node.js 25+ no longer ships Corepack, install it from npm

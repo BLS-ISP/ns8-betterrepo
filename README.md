@@ -1,6 +1,6 @@
-# ns8-betterrepo
+# BetterRepo
 
-**BetterRepo** is a standalone, rootless, zero-container NethServer 8 module that adds a full-featured **Community App Store, Multi-Repository Priority Resolver, Subversion Installer/Updater, and Per-Instance Version Track Manager** directly inside the NS8 Cluster Admin UI — with **zero modifications to `ns8-core`**.
+BetterRepo brings community application discovery, numeric repository priorities, lossless multi-repository subversion selection, and per-instance version tracking to NethServer 8 as a standalone, zero-container Cluster Admin module.
 
 ## Why BetterRepo?
 
@@ -13,10 +13,19 @@
 
 ## Installation
 
-Install directly from GitHub Container Registry on any NethServer 8 cluster:
+### Option 1: Via BLS-ISP NethForge Repository (Recommended)
+
+Add the BLS-ISP NethForge repository in NethServer 8 Cluster Admin (**Settings → Software repositories → Add repository**):
+
+- **Name:** `bls-isp`
+- **URL:** `https://raw.githubusercontent.com/BLS-ISP/ns8-nethforge/repomd/ns8/updates/`
+
+Then install **BetterRepo** directly from the catalog.
+
+### Option 2: Direct CLI Installation
 
 ```bash
-add-module ghcr.io/generablack/betterrepo:latest 1
+add-module ghcr.io/bls-isp/betterrepo:latest 1
 ```
 
 Once installed, open **Cluster Admin → Applications → BetterRepo**.
@@ -24,7 +33,7 @@ Once installed, open **Cluster Admin → Applications → BetterRepo**.
 ## Update
 
 ```bash
-api-cli run update-module --data '{"module_url":"ghcr.io/generablack/betterrepo:latest","instances":["betterrepo1"],"force":true}'
+api-cli run update-module --data '{"module_url":"ghcr.io/bls-isp/betterrepo:latest","instances":["betterrepo1"],"force":true}'
 ```
 
 ## Backup, Restore & Clone
@@ -65,9 +74,12 @@ api-cli run module/betterrepo1/refresh-cache
 # Python unit & schema tests
 pytest tests/unit -v
 
+# JS unit tests
+node --test tests/unit/*.test.mjs
+
 # UI lint & build
 cd ui
-NODE_OPTIONS=--openssl-legacy-provider yarn install
+NODE_OPTIONS=--openssl-legacy-provider yarn install --immutable
 NODE_OPTIONS=--openssl-legacy-provider yarn lint --no-fix --max-warnings=0
 NODE_OPTIONS=--openssl-legacy-provider yarn build
 ```

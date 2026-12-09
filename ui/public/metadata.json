@@ -1,21 +1,25 @@
 {
   "name": "BetterRepo",
+  "upstream_name": "BetterRepo",
   "description": {
-    "en": "Community App Discovery, numeric repository priorities, lossless multi-repo subversion picker, and per-instance version tracks for NethServer 8."
+    "en": "Community app marketplace, numeric repository priority resolver, lossless multi-repository subversion picker, and per-instance version track manager for NethServer 8.",
+    "de": "Community-App-Marktplatz, numerische Repository-Prioritäten, verlustfreie Multi-Repository-Subversionsauswahl und Version-Tracks pro Instanz für NethServer 8."
   },
   "categories": [
     "system_administration"
   ],
   "authors": [
     {
-      "name": "GeneraBlack",
-      "email": "meier.Alexander1@googlemail.com"
+      "name": "BLS-ISP",
+      "email": "info@bls-isp.de"
     }
   ],
   "docs": {
-    "documentation_url": "https://github.com/GeneraBlack/ns8-betterrepo#readme",
-    "bug_url": "https://github.com/GeneraBlack/ns8-betterrepo/issues",
-    "code_url": "https://github.com/GeneraBlack/ns8-betterrepo"
+    "documentation_url": "https://github.com/BLS-ISP/ns8-betterrepo#readme",
+    "bug_url": "https://github.com/BLS-ISP/ns8-betterrepo/issues",
+    "code_url": "https://github.com/BLS-ISP/ns8-betterrepo",
+    "terms_url": "https://github.com/BLS-ISP/ns8-betterrepo/blob/main/LICENSE",
+    "relnotes_url": "https://github.com/BLS-ISP/ns8-betterrepo/releases"
   },
-  "source": "ghcr.io/generablack/betterrepo"
+  "source": "ghcr.io/bls-isp/betterrepo"
 }

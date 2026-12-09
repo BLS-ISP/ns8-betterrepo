@@ -2,6 +2,10 @@ name: "Publish images"
 
 on:
   push:
+    branches:
+      - main
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+*"
   workflow_dispatch:
 
 permissions:
@@ -11,14 +15,172 @@ permissions:
   security-events: write
 
 jobs:
+  create-release:
+    name: "Ensure GitHub Release exists for SemVer tag"
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if ! gh release view "${TAG}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            if [[ "${TAG}" == *-* ]]; then
+              gh release create "${TAG}" --repo "${{ github.repository }}" --title "Release ${TAG}" --generate-notes --prerelease
+            else
+              gh release create "${TAG}" --repo "${{ github.repository }}" --title "Release ${TAG}" --generate-notes --latest
+            fi
+          fi
+
   publish-images:
     uses: NethServer/ns8-github-actions/.github/workflows/publish-branch.yml@v1
+
   module:
-    needs: publish-images
+    needs: [publish-images, create-release]
+    if: ${{ always() && needs.publish-images.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped') }}
     uses: NethServer/ns8-github-actions/.github/workflows/module-info.yml@v1
+
   trivy:
     needs: module
     if: ${{ needs.module.outputs.release == 'stable' || needs.module.outputs.release == 'latest' || github.event_name == 'workflow_dispatch' }}
     uses: NethServer/ns8-github-actions/.github/workflows/scan-with-trivy.yml@v1
     with:
       images: ${{ needs.module.outputs.images }}
+
+  repomd:
+    name: "Update NS8 Software Repository (repomd)"
+    needs: [publish-images, module]
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate repodata.json from SemVer tags
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+          MODULE_OWNER: ${{ needs.module.outputs.owner }}
+          MODULE_NAME: ${{ needs.module.outputs.name }}
+          CURRENT_TAG: ${{ needs.module.outputs.tag }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q skopeo jq
+          trap 'skopeo logout ghcr.io || true' EXIT
+          skopeo login -u "${REGISTRY_USER}" --password-stdin ghcr.io <<<"${REGISTRY_TOKEN}"
+
+          if [[ "${CURRENT_TAG}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            skopeo copy "docker://ghcr.io/${MODULE_OWNER}/${MODULE_NAME}:${CURRENT_TAG}" "docker://ghcr.io/${MODULE_OWNER}/${MODULE_NAME}:latest"
+          fi
+
+          python3 - <<'EOF'
+          import glob
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+
+          SEMVER_RE = re.compile(
+              r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+              r"(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
+              r"(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$"
+          )
+
+          def parse_semver(tag):
+              m = SEMVER_RE.match(tag)
+              if not m:
+                  return None
+              major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+              prerelease = m.group(4)
+              is_stable = 1 if prerelease is None else 0
+              return (major, minor, patch, is_stable, prerelease or "")
+
+          owner = os.environ["MODULE_OWNER"]
+          name = os.environ["MODULE_NAME"]
+          current_tag = os.environ["CURRENT_TAG"]
+          source = f"ghcr.io/{owner}/{name}"
+
+          proc = subprocess.run(
+              ["skopeo", "list-tags", f"docker://{source}"],
+              capture_output=True, text=True, check=True
+          )
+          repo_tags = json.loads(proc.stdout).get("Tags", [])
+          if current_tag not in repo_tags and parse_semver(current_tag):
+              repo_tags.append(current_tag)
+
+          semver_tags = sorted(
+              [t for t in repo_tags if parse_semver(t) is not None],
+              key=parse_semver,
+              reverse=True,
+          )
+
+          versions = []
+          testing_found = False
+          for tag in semver_tags:
+              sv = parse_semver(tag)
+              is_prerelease = sv[3] == 0
+              if testing_found and is_prerelease:
+                  continue
+              insp = subprocess.run(
+                  ["skopeo", "inspect", f"docker://{source}:{tag}"],
+                  capture_output=True, text=True, check=True
+              )
+              labels = json.loads(insp.stdout).get("Labels", {})
+              versions.append({
+                  "tag": tag,
+                  "testing": is_prerelease,
+                  "labels": labels,
+              })
+              if not is_prerelease:
+                  break
+              testing_found = True
+
+          if not versions:
+              print("ERROR: No valid SemVer tags found in registry!", file=sys.stderr)
+              sys.exit(1)
+
+          with open("ui/public/metadata.json", "r", encoding="utf-8") as mf:
+              meta = json.load(mf)
+
+          os.makedirs(f".repomd/{name}", exist_ok=True)
+          screenshots = []
+          shot_src = sorted(glob.glob("docs/screenshots/*.png"))
+          if shot_src:
+              os.makedirs(f".repomd/{name}/screenshots", exist_ok=True)
+              for path in shot_src:
+                  fname = os.path.basename(path)
+                  shutil.copy2(path, f".repomd/{name}/screenshots/{fname}")
+                  screenshots.append(f"screenshots/{fname}")
+
+          pkg = {
+              "id": name,
+              "name": meta.get("name", "BetterRepo"),
+              "upstream_name": meta.get("upstream_name", "BetterRepo"),
+              "description": meta.get("description", {}),
+              "logo": "logo.png",
+              "screenshots": screenshots,
+              "categories": meta.get("categories", ["system_administration"]),
+              "authors": meta.get("authors", []),
+              "docs": meta.get("docs", {}),
+              "source": source,
+              "versions": versions,
+          }
+
+          with open(".repomd/repodata.json", "w", encoding="utf-8") as rf:
+              json.dump([pkg], rf, separators=(",", ":"))
+          EOF
+
+          cp -f ui/public/metadata.json ".repomd/${MODULE_NAME}/metadata.json"
+          cp -f ui/src/assets/module_default_logo.png ".repomd/${MODULE_NAME}/logo.png"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f .repomd/
+          TREE=$(git write-tree --prefix=.repomd)
+          COMMIT=$(git commit-tree -m "repomd: update metadata for ${{ github.ref_name }}" "${TREE}")
+          git push -f origin "${COMMIT}:refs/heads/repomd"

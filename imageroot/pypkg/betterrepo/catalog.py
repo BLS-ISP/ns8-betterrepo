@@ -331,6 +331,7 @@ def build_catalog_view(
 
         if not enriched_variants:
             continue
+        acopy["name"] = str(app.get("name") or enriched_variants[0].get("name") or app["id"])
         acopy["variants"] = enriched_variants
         enriched_apps.append(acopy)
 

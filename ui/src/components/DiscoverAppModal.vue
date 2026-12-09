@@ -11,17 +11,21 @@
     @primary-click="onPrimaryAction"
   >
     <template slot="title">
-      {{ app ? app.name : "" }}
+      {{ displayAppName }}
     </template>
     <template slot="content">
       <div v-if="app && currentVariant">
         <!-- Header with logo and variant picker -->
         <div class="br-app-card-head">
           <div class="br-app-logo">
-            <img :src="safeLogoUrl" :alt="app.name" @error="onLogoError" />
+            <img
+              :src="safeLogoUrl"
+              :alt="displayAppName"
+              @error="onLogoError"
+            />
           </div>
           <div class="br-app-title-wrap">
-            <div class="br-app-name">{{ app.name }}</div>
+            <div class="br-app-name">{{ displayAppName }}</div>
             <div class="br-app-source">{{ currentVariant.source }}</div>
             <div class="br-tag-row br-mt-04">
               <NsTag
@@ -291,6 +295,17 @@ export default {
       }
       const idx = parseInt(this.selectedVariantIndex, 10) || 0;
       return this.app.variants[idx] || this.app.variants[0] || null;
+    },
+    displayAppName() {
+      if (!this.app) {
+        return "";
+      }
+      return String(
+        (this.currentVariant && this.currentVariant.name) ||
+          this.app.name ||
+          this.app.id ||
+          ""
+      );
     },
     safeLogoUrl() {
       if (this.logoFallback) {

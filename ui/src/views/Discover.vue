@@ -256,13 +256,13 @@
                     <div class="br-app-logo">
                       <img
                         :src="appLogoUrl(app)"
-                        :alt="app.name"
+                        :alt="appDisplayName(app)"
                         loading="lazy"
                         @error="onImgError"
                       />
                     </div>
                     <div class="br-app-title-wrap">
-                      <div class="br-app-name">{{ app.name }}</div>
+                      <div class="br-app-name">{{ appDisplayName(app) }}</div>
                       <div class="br-app-source">
                         {{ primaryVariant(app).source }}
                       </div>
@@ -645,11 +645,12 @@ export default {
         }
         if (q) {
           const hay = [
-            app.name,
+            this.appDisplayName(app),
             app.id,
             ...(app.categories || []),
-            ...variants.map((v) => v.source),
-            ...variants.map((v) => v.developer),
+            ...variants.map((v) => v.name || ""),
+            ...variants.map((v) => v.source || ""),
+            ...variants.map((v) => v.developer || ""),
             ...variants.map((v) => (v.description && v.description.en) || ""),
           ]
             .join(" ")
@@ -663,12 +664,14 @@ export default {
 
       const sorted = [...filtered];
       if (this.sortBy === "name") {
-        sorted.sort((a, b) => a.name.localeCompare(b.name));
+        sorted.sort((a, b) =>
+          this.appDisplayName(a).localeCompare(this.appDisplayName(b))
+        );
       } else if (this.sortBy === "variants") {
         sorted.sort(
           (a, b) =>
             b.variants.length - a.variants.length ||
-            a.name.localeCompare(b.name)
+            this.appDisplayName(a).localeCompare(this.appDisplayName(b))
         );
       } else {
         sorted.sort((a, b) => {
@@ -677,7 +680,7 @@ export default {
           return (
             scoreB - scoreA ||
             Number(b.official) - Number(a.official) ||
-            a.name.localeCompare(b.name)
+            this.appDisplayName(a).localeCompare(this.appDisplayName(b))
           );
         });
       }
@@ -754,7 +757,14 @@ export default {
       this.loadOverview({ includeCatalog: true, forceRefresh: true });
     },
     primaryVariant(app) {
-      return (app.variants && app.variants[0]) || {};
+      return (app && app.variants && app.variants[0]) || {};
+    },
+    appDisplayName(app) {
+      if (!app) {
+        return "";
+      }
+      const pv = this.primaryVariant(app);
+      return String(app.name || pv.name || app.id || "");
     },
     appLogoUrl(app) {
       const pv = this.primaryVariant(app);
@@ -854,7 +864,7 @@ export default {
       }
       return {
         id: catalogApp.id,
-        name: catalogApp.name,
+        name: this.appDisplayName(catalogApp),
         source: variant.source,
         rootfull: Boolean(variant.rootfull),
         installed: variant.installed || [],

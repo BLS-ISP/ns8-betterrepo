@@ -542,7 +542,9 @@ def test_real_catalog_snapshot_compatibility(tmp_path, monkeypatch):
     assert view["fetch_error"] == ""
     assert len(view["forges"]) >= 10
     assert len(view["apps"]) >= 200
-    # Verify no reserved names leaked into suggested_repo_name
+    # Verify every enriched app carries a non-empty display name and no reserved forge slugs
+    for app in view["apps"]:
+        assert isinstance(app.get("name"), str) and len(app["name"]) > 0
     for forge in view["forges"]:
         assert forge["suggested_repo_name"] not in state.RESERVED_REPO_NAMES
 
@@ -668,10 +670,25 @@ def test_actions_and_json_schemas(tmp_path, monkeypatch):
 
 
 def test_repo_integrity_lf_pycompile_json_and_i18n():
-    # 1. Never override built-in get-status; require yarn.lock and favicon.ico
+    # 1. Never override built-in get-status; require yarn.lock, favicon.ico, and 9/9 ns8-apps qualifiers
     assert not (ACTIONS_DIR / "get-status").exists()
     assert (UI_DIR / "yarn.lock").is_file()
     assert (UI_DIR / "public" / "favicon.ico").is_file()
+    assert (REPO_ROOT / "LICENSE").is_file()
+
+    meta = json.loads((UI_DIR / "public" / "metadata.json").read_text(encoding="utf-8"))
+    standard_cats = {
+        "core", "development", "collaboration", "system_administration", "office",
+        "documentation", "database", "storage", "monitoring", "web", "communication",
+        "security", "multimedia",
+    }
+    assert meta["source"] == "ghcr.io/bls-isp/betterrepo"
+    assert len(meta["description"]["en"]) >= 60
+    assert len(meta["description"]) > 1
+    assert meta["categories"] and all(c in standard_cats for c in meta["categories"])
+    assert meta["docs"].get("documentation_url") and meta["docs"].get("bug_url") and meta["docs"].get("code_url")
+    assert "org.nethserver.min-core=" in (REPO_ROOT / "build-images.sh").read_text(encoding="utf-8")
+    assert (UI_DIR / "src" / "assets" / "module_default_logo.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
     # 2. Enforce LF line endings on imageroot/**, build-images.sh, tests/**
     lf_targets = (
