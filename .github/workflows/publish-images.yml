@@ -49,7 +49,7 @@ jobs:
     if: ${{ needs.module.outputs.release == 'stable' || needs.module.outputs.release == 'latest' || github.event_name == 'workflow_dispatch' }}
     uses: NethServer/ns8-github-actions/.github/workflows/scan-with-trivy.yml@v1
     with:
-      images: ${{ needs.module.outputs.images }}
+      images: ${{ format('["{0}"]', needs.module.outputs.image) }}
 
   repomd:
     name: "Update NS8 Software Repository (repomd)"

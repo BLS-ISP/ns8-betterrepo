@@ -56,12 +56,10 @@ buildah add "${container}" ui/dist /ui
 
 # Configure rootless, zero-port, zero-container NS8 agent + UI module metadata
 buildah config --entrypoint=/ \
-    --label="org.nethserver.authorizations=" \
     --label="org.nethserver.tcp-ports-demand=0" \
     --label="org.nethserver.rootfull=0" \
     --label="org.nethserver.max-per-node=1" \
     --label="org.nethserver.min-core=3.0.0" \
-    --label="org.nethserver.images=" \
     "${container}"
 
 # Commit the image
