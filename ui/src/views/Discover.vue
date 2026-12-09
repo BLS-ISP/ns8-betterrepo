@@ -130,6 +130,70 @@
       </cv-row>
 
       <template v-else>
+        <!-- Clickable Quality Gate Summary Strip -->
+        <cv-row v-if="catalogApps.length > 0">
+          <cv-column>
+            <div class="br-kpi-strip">
+              <cv-tile
+                light
+                class="br-kpi-tile br-kpi-clickable is-gold"
+                :class="{ 'is-active': selectedQuality === 'gold' }"
+                role="button"
+                tabindex="0"
+                @click="toggleQualityFilter('gold')"
+                @keydown.enter.prevent="toggleQualityFilter('gold')"
+              >
+                <div class="br-kpi-value">{{ qualitySummary.gold }}</div>
+                <div class="br-kpi-label">
+                  {{ $t("quality.kpi_gold") }}
+                </div>
+              </cv-tile>
+              <cv-tile
+                light
+                class="br-kpi-tile br-kpi-clickable is-silver"
+                :class="{ 'is-active': selectedQuality === 'silver' }"
+                role="button"
+                tabindex="0"
+                @click="toggleQualityFilter('silver')"
+                @keydown.enter.prevent="toggleQualityFilter('silver')"
+              >
+                <div class="br-kpi-value">{{ qualitySummary.silver }}</div>
+                <div class="br-kpi-label">
+                  {{ $t("quality.kpi_silver") }}
+                </div>
+              </cv-tile>
+              <cv-tile
+                light
+                class="br-kpi-tile br-kpi-clickable is-basic"
+                :class="{ 'is-active': selectedQuality === 'basic' }"
+                role="button"
+                tabindex="0"
+                @click="toggleQualityFilter('basic')"
+                @keydown.enter.prevent="toggleQualityFilter('basic')"
+              >
+                <div class="br-kpi-value">{{ qualitySummary.basic }}</div>
+                <div class="br-kpi-label">
+                  {{ $t("quality.kpi_basic") }}
+                </div>
+              </cv-tile>
+              <cv-tile
+                light
+                class="br-kpi-tile br-kpi-clickable is-alert"
+                :class="{ 'is-active': selectedQuality === 'alerts' }"
+                role="button"
+                tabindex="0"
+                @click="toggleQualityFilter('alerts')"
+                @keydown.enter.prevent="toggleQualityFilter('alerts')"
+              >
+                <div class="br-kpi-value">{{ qualitySummary.alerts }}</div>
+                <div class="br-kpi-label">
+                  {{ $t("quality.kpi_alerts") }}
+                </div>
+              </cv-tile>
+            </div>
+          </cv-column>
+        </cv-row>
+
         <!-- Filter toolbar -->
         <cv-row>
           <cv-column>
@@ -142,6 +206,31 @@
                     :placeholder="$t('discover.search_placeholder')"
                     size="lg"
                   />
+                </div>
+                <div class="br-toolbar-filter">
+                  <cv-select
+                    v-model="selectedQuality"
+                    :label="$t('quality.filter_label')"
+                  >
+                    <cv-select-option value="">{{
+                      $t("quality.filter_all")
+                    }}</cv-select-option>
+                    <cv-select-option value="gold">{{
+                      $t("quality.filter_gold")
+                    }}</cv-select-option>
+                    <cv-select-option value="good_plus">{{
+                      $t("quality.filter_good_plus")
+                    }}</cv-select-option>
+                    <cv-select-option value="silver">{{
+                      $t("quality.filter_silver")
+                    }}</cv-select-option>
+                    <cv-select-option value="basic">{{
+                      $t("quality.filter_basic")
+                    }}</cv-select-option>
+                    <cv-select-option value="alerts">{{
+                      $t("quality.filter_alerts")
+                    }}</cv-select-option>
+                  </cv-select>
                 </div>
                 <div class="br-toolbar-filter">
                   <cv-select
@@ -201,6 +290,12 @@
                     <cv-select-option value="quality">{{
                       $t("discover.sort_quality")
                     }}</cv-select-option>
+                    <cv-select-option value="updated">{{
+                      $t("discover.sort_updated")
+                    }}</cv-select-option>
+                    <cv-select-option value="stars">{{
+                      $t("discover.sort_stars")
+                    }}</cv-select-option>
                     <cv-select-option value="name">{{
                       $t("discover.sort_name")
                     }}</cv-select-option>
@@ -211,6 +306,16 @@
                 </div>
               </div>
               <div class="br-gap-03">
+                <cv-checkbox
+                  v-model="rootlessOnly"
+                  value="rootlessOnly"
+                  :label="$t('quality.rootless_only')"
+                />
+                <cv-checkbox
+                  v-model="hideUnmaintained"
+                  value="hideUnmaintained"
+                  :label="$t('quality.hide_unmaintained')"
+                />
                 <cv-checkbox
                   v-model="showTestingOnly"
                   value="showTestingOnly"
@@ -269,6 +374,58 @@
                     </div>
                   </div>
                   <p class="br-app-desc">{{ appDescription(app) }}</p>
+
+                  <!-- Segmented Quality Gate Meter -->
+                  <div
+                    v-if="variantQuality(primaryVariant(app)).total > 0"
+                    class="br-qg-box"
+                    :title="formatQualityTooltip(primaryVariant(app))"
+                  >
+                    <div class="br-qg-header">
+                      <span>
+                        <strong>
+                          {{
+                            $t("quality.gate_score", {
+                              passed: variantQuality(primaryVariant(app))
+                                .passed,
+                              total: variantQuality(primaryVariant(app)).total,
+                            })
+                          }}
+                        </strong>
+                        ·
+                        {{
+                          gradeLabel(variantQuality(primaryVariant(app)).grade)
+                        }}
+                      </span>
+                      <span class="br-muted">
+                        {{ variantQuality(primaryVariant(app)).percent }}%
+                      </span>
+                    </div>
+                    <div class="br-qg-meter" aria-hidden="true">
+                      <span
+                        v-for="seg in qualitySegments(primaryVariant(app))"
+                        :key="seg.key"
+                        class="br-qg-seg"
+                        :class="[
+                          seg.ok ? 'is-pass' : 'is-fail',
+                          'grade-' + variantQuality(primaryVariant(app)).grade,
+                        ]"
+                      />
+                    </div>
+                    <div
+                      v-if="
+                        variantQuality(primaryVariant(app)).missing.length > 0
+                      "
+                      class="br-qg-missing"
+                    >
+                      {{
+                        $t("quality.missing_short", {
+                          items: formatMissingList(primaryVariant(app)),
+                        })
+                      }}
+                    </div>
+                  </div>
+
                   <div class="br-tag-row">
                     <NsTag
                       :kind="tierTagKind(primaryVariant(app).kind)"
@@ -304,8 +461,26 @@
                       :label="$t('common.rootfull')"
                     />
                     <NsTag
-                      v-if="installedCountForCatalogApp(app) > 0"
+                      v-else
                       kind="teal"
+                      size="sm"
+                      :label="$t('quality.rootless')"
+                    />
+                    <NsTag
+                      v-if="primaryVariant(app).archived"
+                      kind="red"
+                      size="sm"
+                      :label="$t('discover.archived')"
+                    />
+                    <NsTag
+                      v-else-if="variantQuality(primaryVariant(app)).is_stale"
+                      kind="magenta"
+                      size="sm"
+                      :label="$t('quality.unmaintained')"
+                    />
+                    <NsTag
+                      v-if="installedCountForCatalogApp(app) > 0"
+                      kind="cyan"
                       size="sm"
                       :label="
                         $t('discover.installed_badge', {
@@ -316,9 +491,19 @@
                   </div>
                 </div>
                 <div class="br-card-footer">
-                  <span class="br-muted">
-                    {{ formatQualityShort(primaryVariant(app)) }}
-                  </span>
+                  <div class="br-meta-strip">
+                    <span v-if="typeof primaryVariant(app).stars === 'number'">
+                      ★ {{ primaryVariant(app).stars }}
+                    </span>
+                    <span
+                      v-if="
+                        variantQuality(primaryVariant(app))
+                          .days_since_release !== null
+                      "
+                    >
+                      {{ formatReleaseAge(primaryVariant(app)) }}
+                    </span>
+                  </div>
                   <NsButton
                     kind="tertiary"
                     size="small"
@@ -444,8 +629,14 @@
                     :label="$t('common.rootfull')"
                   />
                   <NsTag
-                    v-if="mod.installed && mod.installed.length > 0"
+                    v-else
                     kind="teal"
+                    size="sm"
+                    :label="$t('quality.rootless')"
+                  />
+                  <NsTag
+                    v-if="mod.installed && mod.installed.length > 0"
+                    kind="cyan"
                     size="sm"
                     :label="
                       $t('discover.installed_badge', {
@@ -485,6 +676,7 @@
       :isShown="showDiscoverModal"
       :app="selectedCatalogApp"
       :forgeMap="forgeMap"
+      :leaderCoreVersion="leaderCoreVersion"
       @hide="showDiscoverModal = false"
       @install-variant="onInstallVariant"
       @enable-forge-and-install="onEnableForgeAndInstall"
@@ -525,6 +717,12 @@ import DiscoverAppModal from "@/components/DiscoverAppModal.vue";
 import ConsentAddRepoModal from "@/components/ConsentAddRepoModal.vue";
 import InstallSubversionModal from "@/components/InstallSubversionModal.vue";
 import { isSafeHttpUrl } from "@/utils/safeUrl";
+import {
+  getOrderedCheckKeys,
+  getVariantQuality,
+  lastReleaseTimestamp,
+  variantHasHealthAlert,
+} from "@/utils/qualityGates";
 
 export default {
   name: "Discover",
@@ -548,10 +746,13 @@ export default {
       urlCheckInterval: null,
       activeMode: "catalog",
       searchQuery: "",
+      selectedQuality: "",
       selectedCategory: "",
       selectedForge: "",
       selectedTier: "",
       sortBy: "quality",
+      rootlessOnly: false,
+      hideUnmaintained: false,
       showTestingOnly: false,
       repoSearchQuery: "",
       selectedLocalRepo: "",
@@ -571,6 +772,9 @@ export default {
     catalog() {
       return (this.overview && this.overview.catalog) || null;
     },
+    leaderCoreVersion() {
+      return (this.overview && this.overview.leader_core_version) || "";
+    },
     catalogForges() {
       return (this.catalog && this.catalog.forges) || [];
     },
@@ -583,6 +787,27 @@ export default {
     },
     catalogApps() {
       return (this.catalog && this.catalog.apps) || [];
+    },
+    qualitySummary() {
+      let gold = 0;
+      let silver = 0;
+      let basic = 0;
+      let alerts = 0;
+      for (const app of this.catalogApps) {
+        const pv = this.primaryVariant(app);
+        const q = getVariantQuality(pv);
+        if (q.grade === "gold") {
+          gold += 1;
+        } else if (q.grade === "silver") {
+          silver += 1;
+        } else if (q.grade === "basic") {
+          basic += 1;
+        }
+        if (variantHasHealthAlert(pv)) {
+          alerts += 1;
+        }
+      }
+      return { gold, silver, basic, alerts };
     },
     availableModules() {
       return (this.overview && this.overview.available_modules) || [];
@@ -619,11 +844,41 @@ export default {
         if (variants.length === 0) {
           return false;
         }
+        const pv = variants[0];
+        const pq = getVariantQuality(pv);
+
         if (
           !this.showTestingOnly &&
           variants.every((v) => Boolean(v.testing_only))
         ) {
           return false;
+        }
+        if (this.rootlessOnly && variants.every((v) => Boolean(v.rootfull))) {
+          return false;
+        }
+        if (this.hideUnmaintained && (pv.archived || pq.is_stale)) {
+          return false;
+        }
+        if (this.selectedQuality) {
+          if (this.selectedQuality === "gold" && pq.grade !== "gold") {
+            return false;
+          }
+          if (this.selectedQuality === "silver" && pq.grade !== "silver") {
+            return false;
+          }
+          if (
+            this.selectedQuality === "good_plus" &&
+            pq.grade !== "gold" &&
+            pq.grade !== "silver"
+          ) {
+            return false;
+          }
+          if (this.selectedQuality === "basic" && pq.grade !== "basic") {
+            return false;
+          }
+          if (this.selectedQuality === "alerts" && !variantHasHealthAlert(pv)) {
+            return false;
+          }
         }
         if (
           this.selectedCategory &&
@@ -673,13 +928,29 @@ export default {
             b.variants.length - a.variants.length ||
             this.appDisplayName(a).localeCompare(this.appDisplayName(b))
         );
+      } else if (this.sortBy === "stars") {
+        sorted.sort(
+          (a, b) =>
+            (Number(this.primaryVariant(b).stars) || 0) -
+              (Number(this.primaryVariant(a).stars) || 0) ||
+            this.appDisplayName(a).localeCompare(this.appDisplayName(b))
+        );
+      } else if (this.sortBy === "updated") {
+        sorted.sort(
+          (a, b) =>
+            lastReleaseTimestamp(this.primaryVariant(b)) -
+              lastReleaseTimestamp(this.primaryVariant(a)) ||
+            this.appDisplayName(a).localeCompare(this.appDisplayName(b))
+        );
       } else {
         sorted.sort((a, b) => {
-          const scoreA = this.qualityScore(this.primaryVariant(a));
-          const scoreB = this.qualityScore(this.primaryVariant(b));
+          const qa = getVariantQuality(this.primaryVariant(a));
+          const qb = getVariantQuality(this.primaryVariant(b));
           return (
-            scoreB - scoreA ||
+            qb.passed - qa.passed ||
             Number(b.official) - Number(a.official) ||
+            (Number(this.primaryVariant(b).stars) || 0) -
+              (Number(this.primaryVariant(a).stars) || 0) ||
             this.appDisplayName(a).localeCompare(this.appDisplayName(b))
           );
         });
@@ -753,6 +1024,9 @@ export default {
     onModeSelected(mode) {
       this.activeMode = mode;
     },
+    toggleQualityFilter(grade) {
+      this.selectedQuality = this.selectedQuality === grade ? "" : grade;
+    },
     refreshAll() {
       this.loadOverview({ includeCatalog: true, forceRefresh: true });
     },
@@ -765,6 +1039,59 @@ export default {
       }
       const pv = this.primaryVariant(app);
       return String(app.name || pv.name || app.id || "");
+    },
+    variantQuality(variant) {
+      return getVariantQuality(variant);
+    },
+    qualitySegments(variant) {
+      const checks = (variant && variant.checks) || {};
+      return getOrderedCheckKeys(checks).map((key) => ({
+        key,
+        ok: Boolean(checks[key]),
+      }));
+    },
+    gradeLabel(grade) {
+      const key = `quality.grades.${grade}`;
+      return this.$te(key) ? this.$t(key) : grade;
+    },
+    checkShortLabel(key) {
+      const i18nKey = `discover.checks.${key}`;
+      return this.$te(i18nKey) ? this.$t(i18nKey) : key.replace(/_/g, " ");
+    },
+    formatMissingList(variant) {
+      const missing = getVariantQuality(variant).missing || [];
+      return missing.map((k) => this.checkShortLabel(k)).join(", ");
+    },
+    formatQualityTooltip(variant) {
+      const q = getVariantQuality(variant);
+      if (q.missing.length === 0) {
+        return this.$t("quality.all_passed_tooltip", { total: q.total });
+      }
+      return this.$t("quality.missing_tooltip", {
+        passed: q.passed,
+        total: q.total,
+        missing: this.formatMissingList(variant),
+      });
+    },
+    formatReleaseAge(variant) {
+      const days = getVariantQuality(variant).days_since_release;
+      if (days === null || typeof days !== "number") {
+        return "";
+      }
+      if (days === 0) {
+        return this.$t("quality.released_today");
+      }
+      if (days < 30) {
+        return this.$t("quality.released_days_ago", { count: days });
+      }
+      if (days < 365) {
+        return this.$t("quality.released_months_ago", {
+          count: Math.floor(days / 30),
+        });
+      }
+      return this.$t("quality.released_years_ago", {
+        count: Math.floor(days / 365),
+      });
     },
     appLogoUrl(app) {
       const pv = this.primaryVariant(app);
@@ -814,19 +1141,6 @@ export default {
         return this.$t("tier.nethforge");
       }
       return this.$t("tier.community");
-    },
-    qualityScore(variant) {
-      const checks = (variant && variant.checks) || {};
-      return Object.values(checks).filter(Boolean).length;
-    },
-    formatQualityShort(variant) {
-      const checks = (variant && variant.checks) || {};
-      const total = Object.keys(checks).length;
-      if (!total) {
-        return "";
-      }
-      const passed = Object.values(checks).filter(Boolean).length;
-      return this.$t("discover.quality_score", { passed, total });
     },
     installedCountForCatalogApp(app) {
       return (app.variants || []).reduce(

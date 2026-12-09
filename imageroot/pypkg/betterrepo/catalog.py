@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 
+from datetime import datetime, timezone
 import json
 import re
 import sys
@@ -19,6 +20,20 @@ CATALOG_ERROR_TTL = 60
 MAX_CATALOG_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 5
 HTTP_TIMEOUT = 8
+STALE_RELEASE_DAYS = 365
+ACTIVE_RELEASE_DAYS = 90
+QUALITY_CHECK_ORDER = (
+    "repository",
+    "docs",
+    "license",
+    "min_core",
+    "categories",
+    "logo",
+    "description",
+    "translations",
+    "screenshots",
+    "topic",
+)
 
 
 def get_http_session():
@@ -175,6 +190,118 @@ def calc_certification_level(authority, source, has_subscription=False):
     return cert_level
 
 
+def _parse_iso_datetime(value):
+    if not value or not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    try:
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def evaluate_variant_quality(variant, now=None):
+    """Compute structured packaging quality gates, maintenance health, and runtime metrics.
+
+    Aligns directly with NethServer/ns8-apps compliance checks and staleness
+    semantics (stale when last stable release > 365 days ago and no active testing release).
+    """
+    ref_now = now or datetime.now(timezone.utc)
+    checks = variant.get("checks") if isinstance(variant.get("checks"), dict) else {}
+
+    ordered_keys = [k for k in QUALITY_CHECK_ORDER if k in checks]
+    for k in sorted(checks.keys()):
+        if k not in ordered_keys:
+            ordered_keys.append(k)
+
+    passed_checks = [k for k in ordered_keys if bool(checks.get(k))]
+    missing_checks = [k for k in ordered_keys if not bool(checks.get(k))]
+    total = len(ordered_keys)
+    passed = len(passed_checks)
+    percent = int(round((passed * 100.0) / total)) if total > 0 else 0
+
+    if total == 0:
+        grade = "unknown"
+    elif passed == total:
+        grade = "gold"
+    elif percent >= 75:
+        grade = "silver"
+    else:
+        grade = "basic"
+
+    released_dt = _parse_iso_datetime(variant.get("released_at"))
+    pushed_dt = _parse_iso_datetime(variant.get("pushed_at"))
+    days_since_release = max(0, (ref_now - released_dt).days) if released_dt else None
+    days_since_push = max(0, (ref_now - pushed_dt).days) if pushed_dt else None
+
+    archived = bool(variant.get("archived", False))
+    has_testing = bool(variant.get("testing"))
+    is_stale = bool(
+        not archived
+        and days_since_release is not None
+        and days_since_release > STALE_RELEASE_DAYS
+        and not has_testing
+    )
+
+    if archived:
+        activity_status = "archived"
+    elif is_stale:
+        activity_status = "stale"
+    elif has_testing or (days_since_release is not None and days_since_release <= ACTIVE_RELEASE_DAYS):
+        activity_status = "active"
+    elif days_since_release is not None:
+        activity_status = "maintained"
+    elif days_since_push is not None:
+        activity_status = "active" if days_since_push <= ACTIVE_RELEASE_DAYS else (
+            "maintained" if days_since_push <= STALE_RELEASE_DAYS else "stale"
+        )
+    else:
+        activity_status = "unknown"
+
+    tech = variant.get("tech") if isinstance(variant.get("tech"), dict) else {}
+    raw_authz = tech.get("authorizations") or []
+    authz_list = (
+        [a for a in raw_authz if isinstance(a, str) and a.strip() and a.strip() != "self:selfadm"]
+        if isinstance(raw_authz, list)
+        else []
+    )
+    images_list = tech.get("images") if isinstance(tech.get("images"), list) else []
+    volumes_list = tech.get("volumes") if isinstance(tech.get("volumes"), list) else []
+    try:
+        tcp_ports = int(tech.get("tcp_ports") or 0)
+    except Exception:
+        tcp_ports = 0
+    try:
+        udp_ports = int(tech.get("udp_ports") or 0)
+    except Exception:
+        udp_ports = 0
+
+    return {
+        "passed": passed,
+        "total": total,
+        "percent": percent,
+        "grade": grade,
+        "passed_checks": passed_checks,
+        "missing": missing_checks,
+        "is_stale": is_stale,
+        "activity_status": activity_status,
+        "days_since_release": days_since_release,
+        "days_since_push": days_since_push,
+        "images_count": len(images_list),
+        "volumes_count": len(volumes_list),
+        "tcp_ports": tcp_ports,
+        "udp_ports": udp_ports,
+        "authorizations_count": len(authz_list),
+    }
+
+
 def _variant_min_core_ok(min_core_str, leader_core_version):
     if not min_core_str:
         return True
@@ -209,6 +336,18 @@ def build_catalog_view(
         "leader_core_version": str(leader_core_version),
         "generated_at": None,
         "fetch_error": "",
+        "quality_summary": {
+            "total_apps": 0,
+            "total_variants": 0,
+            "gold": 0,
+            "silver": 0,
+            "basic": 0,
+            "unknown": 0,
+            "stale": 0,
+            "archived": 0,
+            "rootfull": 0,
+            "rootless": 0,
+        },
         "forges": [],
         "apps": [],
     }
@@ -327,6 +466,7 @@ def build_catalog_view(
             vcopy["subscription_rootfull_warning"] = sub_rootfull_warning
             vcopy["testing_only"] = testing_only
             vcopy["installed"] = installed_by_source.get(source, [])
+            vcopy["quality"] = evaluate_variant_quality(vcopy)
             enriched_variants.append(vcopy)
 
         if not enriched_variants:
@@ -334,6 +474,24 @@ def build_catalog_view(
         acopy["name"] = str(app.get("name") or enriched_variants[0].get("name") or app["id"])
         acopy["variants"] = enriched_variants
         enriched_apps.append(acopy)
+
+    summary = result["quality_summary"]
+    summary["total_apps"] = len(enriched_apps)
+    summary["total_variants"] = sum(len(a["variants"]) for a in enriched_apps)
+    for app in enriched_apps:
+        pv = app["variants"][0]
+        q = pv.get("quality") or {}
+        grade = q.get("grade", "unknown")
+        if grade in ("gold", "silver", "basic", "unknown"):
+            summary[grade] += 1
+        if pv.get("archived"):
+            summary["archived"] += 1
+        elif q.get("is_stale"):
+            summary["stale"] += 1
+        if pv.get("rootfull"):
+            summary["rootfull"] += 1
+        else:
+            summary["rootless"] += 1
 
     generated_at = raw_catalog.get("generated_at")
     result["generated_at"] = generated_at if isinstance(generated_at, str) else None

@@ -185,3 +185,152 @@
 .br-break-word {
   word-break: break-word;
 }
+
+.br-kpi-clickable {
+  cursor: pointer;
+  border: 1px solid $ui-03;
+  border-left: 4px solid $ui-04;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    border-color: $interactive-01;
+    border-left-color: $interactive-01;
+  }
+
+  &.is-active {
+    border-color: $interactive-01;
+    border-left-color: $interactive-01;
+    background-color: #edf5ff;
+  }
+
+  &.is-gold {
+    border-left-color: $support-02;
+  }
+
+  &.is-silver {
+    border-left-color: $interactive-01;
+  }
+
+  &.is-basic {
+    border-left-color: #f1c21b;
+  }
+
+  &.is-alert {
+    border-left-color: $support-01;
+  }
+}
+
+.br-qg-box {
+  margin-bottom: $spacing-04;
+}
+
+.br-qg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03;
+  font-size: 0.75rem;
+  margin-bottom: $spacing-02;
+}
+
+.br-qg-meter {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  height: 6px;
+}
+
+.br-qg-seg {
+  border-radius: 2px;
+  background-color: $ui-03;
+
+  &.is-pass.grade-gold {
+    background-color: $support-02;
+  }
+
+  &.is-pass.grade-silver {
+    background-color: $interactive-01;
+  }
+
+  &.is-pass.grade-basic {
+    background-color: #d2a106;
+  }
+
+  &.is-fail {
+    background-color: #ffd7d9;
+  }
+}
+
+.br-qg-missing {
+  font-size: 0.75rem;
+  color: $text-02;
+  margin-top: $spacing-02;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.br-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-03;
+  font-size: 0.75rem;
+  color: $text-02;
+}
+
+.br-pillar {
+  border: 1px solid $ui-03;
+  background-color: $ui-02;
+  padding: $spacing-04;
+  margin-bottom: $spacing-05;
+}
+
+.br-pillar-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03;
+  margin-bottom: $spacing-03;
+}
+
+.br-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: $spacing-03;
+  margin-bottom: $spacing-04;
+}
+
+.br-metric-box {
+  background-color: $ui-01;
+  border: 1px solid $ui-03;
+  padding: $spacing-03;
+}
+
+.br-metric-label {
+  font-size: 0.75rem;
+  color: $text-02;
+}
+
+.br-metric-val {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.br-variant-row {
+  cursor: pointer;
+
+  &.is-selected {
+    background-color: #edf5ff;
+  }
+}
+
+.br-inspector-body {
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: $spacing-02;
+}
+

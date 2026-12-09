@@ -542,11 +542,79 @@ def test_real_catalog_snapshot_compatibility(tmp_path, monkeypatch):
     assert view["fetch_error"] == ""
     assert len(view["forges"]) >= 10
     assert len(view["apps"]) >= 200
-    # Verify every enriched app carries a non-empty display name and no reserved forge slugs
+    qsum = view["quality_summary"]
+    assert qsum["total_apps"] == len(view["apps"])
+    assert qsum["gold"] > 0
+    assert qsum["gold"] + qsum["silver"] + qsum["basic"] + qsum["unknown"] == qsum["total_apps"]
+    # Verify every enriched app carries a non-empty display name, quality metrics, and no reserved forge slugs
     for app in view["apps"]:
         assert isinstance(app.get("name"), str) and len(app["name"]) > 0
+        for v in app["variants"]:
+            assert isinstance(v.get("quality"), dict)
+            assert v["quality"]["grade"] in ("gold", "silver", "basic", "unknown")
     for forge in view["forges"]:
         assert forge["suggested_repo_name"] not in state.RESERVED_REPO_NAMES
+
+
+def test_evaluate_variant_quality_gates_and_staleness():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc)
+    gold_v = {
+        "checks": {
+            "topic": True,
+            "categories": True,
+            "logo": True,
+            "screenshots": True,
+            "description": True,
+            "translations": True,
+            "docs": True,
+            "min_core": True,
+            "license": True,
+        },
+        "released_at": "2026-11-20T00:00:00Z",
+        "pushed_at": "2026-11-20T00:00:00Z",
+        "archived": False,
+        "testing": None,
+        "tech": {
+            "rootfull": False,
+            "images": ["img1:1.0", "img2:1.0"],
+            "volumes": ["data"],
+            "tcp_ports": 1,
+            "udp_ports": 0,
+            "authorizations": ["self:selfadm", "traefik@node:routeadm"],
+        },
+    }
+    qg = catalog.evaluate_variant_quality(gold_v, now=now)
+    assert qg["passed"] == 9
+    assert qg["total"] == 9
+    assert qg["percent"] == 100
+    assert qg["grade"] == "gold"
+    assert qg["missing"] == []
+    assert qg["is_stale"] is False
+    assert qg["activity_status"] == "active"
+    assert qg["authorizations_count"] == 1
+    assert qg["images_count"] == 2
+
+    # Stale (>365d since release) without testing release -> is_stale=True
+    stale_v = dict(gold_v, released_at="2025-01-01T00:00:00Z", checks={"docs": True, "logo": True, "topic": False, "screenshots": False})
+    qs = catalog.evaluate_variant_quality(stale_v, now=now)
+    assert qs["grade"] == "basic"
+    assert qs["is_stale"] is True
+    assert qs["activity_status"] == "stale"
+    assert qs["missing"] == ["screenshots", "topic"]
+
+    # Active testing release prevents stale flag (aligned with ns8-apps app.js)
+    testing_v = dict(stale_v, testing="2.0.0-testing.1")
+    qt = catalog.evaluate_variant_quality(testing_v, now=now)
+    assert qt["is_stale"] is False
+    assert qt["activity_status"] == "active"
+
+    # Archived overrides everything
+    arch_v = dict(gold_v, archived=True)
+    qa = catalog.evaluate_variant_quality(arch_v, now=now)
+    assert qa["activity_status"] == "archived"
+    assert qa["is_stale"] is False
 
 
 def _run_action_script(script_path, rdb, stdin_obj=None):

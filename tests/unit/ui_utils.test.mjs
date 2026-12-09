@@ -15,6 +15,12 @@ import {
 } from "../../ui/src/utils/versionTrack.js";
 import { isSafeHttpUrl, isSafeHttpsUrl } from "../../ui/src/utils/safeUrl.js";
 import appPermissionsMixin from "../../ui/src/mixins/appPermissions.js";
+import {
+  getOrderedCheckKeys,
+  getVariantQuality,
+  recommendedVariantIndex,
+  variantHasHealthAlert,
+} from "../../ui/src/utils/qualityGates.js";
 
 test("compareSemver follows SemVer 2.0.0 prerelease precedence", () => {
   assert.ok(compareSemver("1.0.0-beta.10", "1.0.0-beta.2") > 0);
@@ -92,4 +98,73 @@ test("appPermissions resolves rootfull first, drops self:selfadm, and honors las
   assert.equal(perms[0].elevated, true);
   assert.equal(perms[1].raw, "traefik@node:routeadm");
   assert.equal(perms[2].raw, "1:fwadm");
+});
+
+test("qualityGates grades variants, detects staleness, and recommends best variant", () => {
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  const fullChecks = {
+    topic: true,
+    categories: true,
+    logo: true,
+    screenshots: true,
+    description: true,
+    translations: true,
+    docs: true,
+    min_core: true,
+    license: true,
+  };
+  assert.deepEqual(getOrderedCheckKeys({ topic: true, docs: true, logo: false }), [
+    "docs",
+    "logo",
+    "topic",
+  ]);
+
+  const gold = getVariantQuality(
+    {
+      checks: fullChecks,
+      released_at: "2026-11-20T00:00:00Z",
+      archived: false,
+      testing: null,
+    },
+    now
+  );
+  assert.equal(gold.passed, 9);
+  assert.equal(gold.grade, "gold");
+  assert.equal(gold.is_stale, false);
+  assert.equal(gold.activity_status, "active");
+
+  const stale = getVariantQuality(
+    {
+      checks: { ...fullChecks, topic: false, screenshots: false },
+      released_at: "2024-06-01T00:00:00Z",
+      archived: false,
+      testing: null,
+    },
+    now
+  );
+  assert.equal(stale.grade, "silver");
+  assert.equal(stale.is_stale, true);
+  assert.equal(stale.activity_status, "stale");
+  assert.equal(variantHasHealthAlert({ ...stale, quality: stale }), true);
+
+  // Active testing release prevents staleness
+  const activeTesting = getVariantQuality(
+    {
+      checks: fullChecks,
+      released_at: "2024-06-01T00:00:00Z",
+      archived: false,
+      testing: "2.0.0-testing.1",
+    },
+    now
+  );
+  assert.equal(activeTesting.is_stale, false);
+  assert.equal(activeTesting.activity_status, "active");
+
+  // Variant recommendation prefers healthy non-archived 9/9 variant over archived or low-score variant
+  const best = recommendedVariantIndex([
+    { kind: "community", archived: true, checks: fullChecks, stable: "1.0.0", rootfull: false },
+    { kind: "community", archived: false, checks: { docs: true, topic: false }, stable: "1.0.0", rootfull: true },
+    { kind: "community", archived: false, checks: fullChecks, stable: "1.0.0", rootfull: false, stars: 5 },
+  ]);
+  assert.equal(best, 2);
 });
