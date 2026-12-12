@@ -99,3 +99,10 @@ new Vue({
   i18n,
   render: (h) => h(App),
 }).$mount("#ns8-app");
+
+try {
+  sessionStorage.removeItem("br_reload_ts");
+  sessionStorage.removeItem("betterrepo_chunk_reload");
+} catch {
+  // ignore restricted storage contexts
+}

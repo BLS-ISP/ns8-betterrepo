@@ -14,6 +14,39 @@
     />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
+    <script>
+      window.addEventListener(
+        "error",
+        function (evt) {
+          var el = evt && evt.target;
+          if (!el || (el.tagName !== "SCRIPT" && el.tagName !== "LINK")) {
+            return;
+          }
+          var src = el.src || el.href || "";
+          if (
+            src.indexOf("/apps/") === -1 &&
+            src.indexOf("js/") === -1 &&
+            src.indexOf("css/") === -1
+          ) {
+            return;
+          }
+          try {
+            var now = Date.now();
+            var last = Number(sessionStorage.getItem("br_reload_ts") || "0");
+            if (now - last < 10000) {
+              return;
+            }
+            sessionStorage.setItem("br_reload_ts", String(now));
+            var u = new URL(window.location.href);
+            u.searchParams.set("_br", String(now));
+            window.location.replace(u.toString());
+          } catch (e) {
+            window.location.reload();
+          }
+        },
+        true
+      );
+    </script>
     <link rel="icon" href="<%= BASE_URL %>favicon.ico" />
     <link href="/cluster-admin/css/core.css" rel="stylesheet" />
     <title><%= htmlWebpackPlugin.options.title %></title>
