@@ -9,6 +9,7 @@ import InstalledApps from "../views/InstalledApps.vue";
 import Repositories from "../views/Repositories.vue";
 import Settings from "../views/Settings.vue";
 import Status from "../views/Status.vue";
+import About from "../views/About.vue";
 
 Vue.use(VueRouter);
 
@@ -42,8 +43,7 @@ const routes = [
   {
     path: "/about",
     name: "About",
-    component: () =>
-      import(/* webpackChunkName: "about" */ "../views/About.vue"),
+    component: About,
   },
 ];
 

@@ -35,45 +35,67 @@ for (const f in Filters) {
 
 Vue.config.productionTip = false;
 
-// i18n
+// i18n (statically bundled so iframe boot can never 404 after module upgrades)
 import VueI18n from "vue-i18n";
-import { loadLanguage } from "./i18n";
+import { BUNDLED_LOCALES } from "./i18n";
 
-loadI18n();
+Vue.use(VueI18n);
 
-async function loadI18n() {
-  const coreLocale =
-    window.parent &&
-    window.parent.core &&
-    window.parent.core.$root &&
-    window.parent.core.$root.$i18n &&
-    window.parent.core.$root.$i18n.locale;
-  const preferredLang = String(coreLocale || navigator.language || "en")
-    .substring(0, 2)
-    .toLowerCase();
-  const enMessages = await loadLanguage("en");
-  Vue.use(VueI18n);
-  const i18n = new VueI18n({
-    locale: "en",
-    fallbackLocale: "en",
-    silentFallbackWarn: true,
-    messages: {
-      en: enMessages.default,
-    },
-  });
+function detectPreferredLang() {
+  try {
+    const coreLocale =
+      window.parent &&
+      window.parent.core &&
+      window.parent.core.$root &&
+      window.parent.core.$root.$i18n &&
+      window.parent.core.$root.$i18n.locale;
+    const raw = String(coreLocale || navigator.language || "en")
+      .substring(0, 2)
+      .toLowerCase();
+    return Object.prototype.hasOwnProperty.call(BUNDLED_LOCALES, raw)
+      ? raw
+      : "en";
+  } catch {
+    return "en";
+  }
+}
 
-  if (preferredLang && preferredLang !== "en") {
-    const localMessages = await loadLanguage(preferredLang);
-    if (localMessages && localMessages.default) {
-      i18n.setLocaleMessage(preferredLang, localMessages.default);
-      i18n.locale = preferredLang;
+const i18n = new VueI18n({
+  locale: detectPreferredLang(),
+  fallbackLocale: "en",
+  silentFallbackWarn: true,
+  messages: BUNDLED_LOCALES,
+});
+
+// Auto-recover once with a cache-busting reload if a stale chunk is ever requested
+function recoverFromChunkError(err) {
+  const msg = String((err && err.message) || err || "");
+  const name = String((err && err.name) || "");
+  if (name === "ChunkLoadError" || /Loading chunk .* failed/i.test(msg)) {
+    try {
+      const key = "betterrepo_chunk_reload";
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, "1");
+        const url = new URL(window.location.href);
+        url.searchParams.set("_br", String(Date.now()));
+        window.location.replace(url.toString());
+      }
+    } catch {
+      window.location.reload();
     }
   }
-
-  new Vue({
-    router,
-    store,
-    i18n,
-    render: (h) => h(App),
-  }).$mount("#ns8-app");
 }
+
+router.onError(recoverFromChunkError);
+window.addEventListener("unhandledrejection", (evt) => {
+  if (evt && evt.reason) {
+    recoverFromChunkError(evt.reason);
+  }
+});
+
+new Vue({
+  router,
+  store,
+  i18n,
+  render: (h) => h(App),
+}).$mount("#ns8-app");
