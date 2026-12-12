@@ -621,6 +621,94 @@ def test_evaluate_variant_quality_gates_and_staleness():
     assert qa["is_stale"] is False
 
 
+def test_screenshot_url_sanitization_natural_sort_and_local_repo_enrichment(tmp_path, monkeypatch):
+    # 1. Percent-encode spaces/parens, reject javascript:/control chars, deduplicate, and sort naturally
+    raw_shots = [
+        "https://forge.example.org/ns8/updates/app/screenshots/Image 10.png",
+        "https://forge.example.org/ns8/updates/app/screenshots/Image 2.png",
+        "https://forge.example.org/ns8/updates/app/screenshots/Image 1.png",
+        "https://forge.example.org/ns8/updates/app/screenshots/Image 1.png",
+        "https://forge.example.org/ns8/updates/app/screenshots/shot(a).png",
+        "javascript:alert(1)",
+        "ftp://bad.example.org/shot.png",
+    ]
+    cleaned = catalog.normalize_screenshot_urls(raw_shots)
+    assert cleaned == [
+        "https://forge.example.org/ns8/updates/app/screenshots/Image%201.png",
+        "https://forge.example.org/ns8/updates/app/screenshots/Image%202.png",
+        "https://forge.example.org/ns8/updates/app/screenshots/Image%2010.png",
+        "https://forge.example.org/ns8/updates/app/screenshots/shot%28a%29.png",
+    ]
+
+    # 2. Absolute screenshot URLs in repodata.json must be preserved (not double-prefixed)
+    pkg = _make_sample_repodata_pkg("demo", "Demo", "ghcr.io/example/demo", ["1.0.0"])
+    pkg["screenshots"] = [
+        "screenshots/03-third.png",
+        "screenshots/01-first.png",
+        "https://cdn.example.org/demo/02-second.png",
+    ]
+    parsed_mods = resolver._parse_repository_metadata(
+        "custom",
+        "https://repo.example.org/ns8/",
+        "",
+        json.dumps([pkg]),
+    )
+    assert parsed_mods[0]["screenshots"] == [
+        "https://repo.example.org/ns8/demo/screenshots/01-first.png",
+        "https://cdn.example.org/demo/02-second.png",
+        "https://repo.example.org/ns8/demo/screenshots/03-third.png",
+    ]
+
+    # 3. Catalog variant adopts richer screenshot set from an enabled cluster repo when catalog lags
+    monkeypatch.setenv("AGENT_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("MODULE_ID", "betterrepo1")
+    rdb = FakeRedis()
+    _seed_cluster(rdb)
+    cfg = state.set_config(rdb, catalog_enabled=True, cve_enabled=False)
+    sample_cat = {
+        "forges": [{"id": "custom", "name": "Custom", "kind": "community", "url": "https://repo.example.org/ns8/", "app_count": 1}],
+        "apps": [
+            {
+                "id": "demo",
+                "variants": [
+                    {
+                        "name": "Demo",
+                        "developer": "example",
+                        "source": "ghcr.io/example/demo",
+                        "forges": ["custom"],
+                        "stable": "1.0.0",
+                        "screenshots": ["https://repo.example.org/ns8/demo/screenshots/01-first.png"],
+                    }
+                ],
+            }
+        ],
+    }
+
+    class CatSession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, **kw):
+            return FakeResponse(json.dumps(sample_cat), status_code=200)
+
+    with mock.patch.object(catalog, "get_http_session", return_value=CatSession()):
+        view = catalog.build_catalog_view(
+            rdb,
+            cfg,
+            [],
+            {},
+            semver.Version.parse("3.6.0"),
+            False,
+            force_refresh=True,
+            repo_screenshots_by_source={"ghcr.io/example/demo": parsed_mods[0]["screenshots"]},
+        )
+    assert len(view["apps"][0]["variants"][0]["screenshots"]) == 3
+    assert view["apps"][0]["variants"][0]["screenshots"][0].endswith("01-first.png")
+
+
 def test_cvescan_compaction_matching_disabled_mode_and_overview_linkage(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("MODULE_ID", "betterrepo1")

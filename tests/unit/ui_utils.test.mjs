@@ -13,7 +13,12 @@ import {
   parseSemverTag,
   trackForTargetVersion,
 } from "../../ui/src/utils/versionTrack.js";
-import { isSafeHttpUrl, isSafeHttpsUrl } from "../../ui/src/utils/safeUrl.js";
+import {
+  isSafeHttpUrl,
+  isSafeHttpsUrl,
+  normalizeScreenshots,
+  sanitizeHttpUrl,
+} from "../../ui/src/utils/safeUrl.js";
 import appPermissionsMixin from "../../ui/src/mixins/appPermissions.js";
 import {
   getOrderedCheckKeys,
@@ -82,6 +87,34 @@ test("safeUrl accepts clean http(s) URLs and rejects unsafe schemes or chars", (
   assert.equal(isSafeHttpUrl("data:text/html,<script>"), false);
   assert.equal(isSafeHttpUrl("https://example.org/a'b"), false);
   assert.equal(isSafeHttpUrl("https://example.org/a b"), false);
+
+  // Asset URL sanitizer safely encodes spaces & parens while blocking unsafe schemes
+  assert.equal(
+    sanitizeHttpUrl("https://forge.genius.ke/ns8/updates/termix/screenshots/Image 1.png"),
+    "https://forge.genius.ke/ns8/updates/termix/screenshots/Image%201.png"
+  );
+  assert.equal(
+    sanitizeHttpUrl("https://example.org/shots/view (2).png"),
+    "https://example.org/shots/view%20%282%29.png"
+  );
+  assert.equal(sanitizeHttpUrl("javascript:alert(1)"), "");
+  assert.equal(sanitizeHttpUrl("https://example.org/a\nb"), "");
+
+  // Natural numeric screenshot sorting & deduplication
+  assert.deepEqual(
+    normalizeScreenshots([
+      "https://example.org/shots/screen10.png",
+      "https://example.org/shots/screen2.png",
+      "https://example.org/shots/screen1.png",
+      "https://example.org/shots/screen1.png",
+      "javascript:alert(1)",
+    ]),
+    [
+      "https://example.org/shots/screen1.png",
+      "https://example.org/shots/screen2.png",
+      "https://example.org/shots/screen10.png",
+    ]
+  );
 });
 
 test("appPermissions resolves rootfull first, drops self:selfadm, and honors last-wins selectors", () => {

@@ -303,6 +303,55 @@ def evaluate_variant_quality(variant, now=None):
     }
 
 
+_NAT_SPLIT_RE = re.compile(r"(\d+)")
+
+
+def _natural_filename_key(url):
+    """Sort screenshot URLs naturally by basename (e.g. screen1, screen2, ..., screen10)."""
+    try:
+        path = urllib.parse.unquote(urllib.parse.urlparse(url).path)
+    except Exception:
+        path = str(url)
+    base = path.rsplit("/", 1)[-1].lower()
+    return [int(tok) if tok.isdigit() else tok for tok in _NAT_SPLIT_RE.split(base)]
+
+
+def sanitize_asset_url(url):
+    """Validate and safely percent-encode an external HTTP(S) asset URL (e.g. screenshot/logo)."""
+    if not url or not isinstance(url, str):
+        return ""
+    raw = url.strip()
+    if not raw or any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        return ""
+    try:
+        parsed = urllib.parse.urlparse(raw)
+        _ = parsed.port
+    except Exception:
+        return ""
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc or not parsed.hostname:
+        return ""
+    encoded_path = urllib.parse.quote(urllib.parse.unquote(parsed.path), safe="/:@!$&*+,;=-._~")
+    encoded_query = urllib.parse.quote(urllib.parse.unquote(parsed.query), safe="=&/:@!$*+,;?-._~")
+    return urllib.parse.urlunparse(
+        (parsed.scheme.lower(), parsed.netloc, encoded_path, "", encoded_query, "")
+    )
+
+
+def normalize_screenshot_urls(raw_list):
+    """Sanitize, deduplicate, and naturally sort a list of screenshot URLs."""
+    if not isinstance(raw_list, list):
+        return []
+    seen = set()
+    cleaned = []
+    for item in raw_list:
+        safe = sanitize_asset_url(item)
+        if safe and safe not in seen:
+            seen.add(safe)
+            cleaned.append(safe)
+    cleaned.sort(key=_natural_filename_key)
+    return cleaned
+
+
 def _variant_min_core_ok(min_core_str, leader_core_version):
     if not min_core_str:
         return True
@@ -323,6 +372,7 @@ def build_catalog_view(
     force_refresh=False,
     module_id=None,
     cve_index=None,
+    repo_screenshots_by_source=None,
 ):
     """Build the enriched Community App Catalog view.
 
@@ -471,6 +521,16 @@ def build_catalog_view(
             except Exception:
                 authority = ""
             source = str(vcopy.get("source") or "")
+            cat_shots = normalize_screenshot_urls(vcopy.get("screenshots") or [])
+            local_shots = (
+                normalize_screenshot_urls((repo_screenshots_by_source or {}).get(source) or [])
+                if source
+                else []
+            )
+            # Prefer a richer screenshot set from an enabled cluster repository when catalog.json lags behind
+            vcopy["screenshots"] = local_shots if len(local_shots) > len(cat_shots) else cat_shots
+            if vcopy.get("logo"):
+                vcopy["logo"] = sanitize_asset_url(vcopy["logo"])
             cert_level = calc_certification_level(authority, source, has_subscription=has_subscription)
             tech = vcopy.get("tech") if isinstance(vcopy.get("tech"), dict) else {}
             is_rootfull = bool(tech.get("rootfull", False))

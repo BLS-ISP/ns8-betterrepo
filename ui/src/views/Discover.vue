@@ -771,16 +771,25 @@
                     })
                   }}
                 </span>
-                <NsButton
-                  kind="primary"
-                  size="small"
-                  :icon="Download20"
-                  @click="
-                    openInstallModal(mod, selectedLocalRepo || mod.repository)
-                  "
-                >
-                  {{ $t("discover.install_btn") }}
-                </NsButton>
+                <div class="br-gap-03">
+                  <NsButton
+                    kind="ghost"
+                    size="small"
+                    @click="openConfiguredModuleDetails(mod)"
+                  >
+                    {{ $t("discover.details_btn") }}
+                  </NsButton>
+                  <NsButton
+                    kind="primary"
+                    size="small"
+                    :icon="Download20"
+                    @click="
+                      openInstallModal(mod, selectedLocalRepo || mod.repository)
+                    "
+                  >
+                    {{ $t("discover.install_btn") }}
+                  </NsButton>
+                </div>
               </div>
             </div>
           </div>
@@ -834,7 +843,7 @@ import OverviewLoaderMixin from "@/mixins/overviewLoader";
 import DiscoverAppModal from "@/components/DiscoverAppModal.vue";
 import ConsentAddRepoModal from "@/components/ConsentAddRepoModal.vue";
 import InstallSubversionModal from "@/components/InstallSubversionModal.vue";
-import { isSafeHttpUrl } from "@/utils/safeUrl";
+import { isSafeHttpUrl, sanitizeHttpUrl } from "@/utils/safeUrl";
 import {
   getOrderedCheckKeys,
   getVariantQuality,
@@ -920,6 +929,21 @@ export default {
       const map = {};
       for (const f of this.catalogForges) {
         map[f.id] = f;
+      }
+      for (const r of (this.overview && this.overview.repositories) || []) {
+        const key = `local:${r.name}`;
+        map[key] = {
+          id: key,
+          name: r.name,
+          url: r.url,
+          kind: r.tier || "community",
+          configured: true,
+          enabled: Boolean(r.status),
+          testing: Boolean(r.testing),
+          local_name: r.name,
+          priority: r.priority,
+          cve: r.cve || null,
+        };
       }
       return map;
     },
@@ -1275,14 +1299,14 @@ export default {
     appLogoUrl(app) {
       const pv = this.primaryVariant(app);
       const url = pv.logo || app.logo || "";
-      return isSafeHttpUrl(url)
-        ? url
-        : require("@/assets/module_default_logo.png");
+      return (
+        sanitizeHttpUrl(url) || require("@/assets/module_default_logo.png")
+      );
     },
     safeModuleLogo(mod) {
-      return isSafeHttpUrl(mod.logo)
-        ? mod.logo
-        : require("@/assets/module_default_logo.png");
+      return (
+        sanitizeHttpUrl(mod.logo) || require("@/assets/module_default_logo.png")
+      );
     },
     onImgError(evt) {
       if (evt && evt.target) {
@@ -1330,6 +1354,81 @@ export default {
     openCatalogApp(app) {
       this.selectedCatalogApp = app;
       this.showDiscoverModal = true;
+    },
+    openConfiguredModuleDetails(mod) {
+      const match = this.catalogApps.find((a) =>
+        (a.variants || []).some((v) => v.source === mod.source)
+      );
+      if (match) {
+        this.openCatalogApp(match);
+        return;
+      }
+      const versions = mod.all_versions || mod.versions || [];
+      const topStable = versions.find((v) => !v.testing);
+      const topTesting = versions.find((v) => v.testing);
+      const topLabels = (versions[0] && versions[0].labels) || {};
+      const rawImages = String(topLabels["org.nethserver.images"] || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const rawAuthz = String(topLabels["org.nethserver.authorizations"] || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const rawVols = String(topLabels["org.nethserver.volumes"] || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const synthetic = {
+        id: mod.id,
+        name: mod.name,
+        official: mod.certification_level >= 3,
+        categories: mod.categories || [],
+        logo: mod.logo || "",
+        variants: [
+          {
+            name: mod.name,
+            developer: mod.repository,
+            module_id: mod.id,
+            source: mod.source,
+            kind:
+              mod.certification_level >= 3
+                ? "official"
+                : mod.certification_level === 2
+                ? "nethforge"
+                : "community",
+            forges: (mod.repositories || [{ name: mod.repository }]).map(
+              (r) => `local:${r.name}`
+            ),
+            stable: topStable ? topStable.tag : null,
+            testing: topTesting ? topTesting.tag : null,
+            min_core: topLabels["org.nethserver.min-core"] || null,
+            min_core_ok: true,
+            rootfull: Boolean(mod.rootfull),
+            subscription_rootfull_warning: Boolean(
+              mod.subscription_rootfull_warning
+            ),
+            description: mod.description || {},
+            docs: mod.docs || {},
+            logo: mod.logo || "",
+            screenshots: mod.screenshots || [],
+            installed: mod.installed || [],
+            cve: mod.cve || null,
+            checks: {},
+            tech: {
+              rootfull: Boolean(mod.rootfull),
+              images: rawImages,
+              authorizations: rawAuthz,
+              volumes: rawVols,
+              tcp_ports:
+                Number(topLabels["org.nethserver.tcp-ports-demand"]) || 0,
+              udp_ports:
+                Number(topLabels["org.nethserver.udp-ports-demand"]) || 0,
+            },
+          },
+        ],
+      };
+      this.openCatalogApp(synthetic);
     },
     buildSyntheticInstallApp(catalogApp, variant, repoName) {
       const versions = [];

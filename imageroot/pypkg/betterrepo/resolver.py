@@ -29,6 +29,15 @@ def _urljoin(base_path, *args):
     return "/".join(part.strip("/") for part in parts)
 
 
+def _resolve_repo_asset_url(repo_url, pkg_id, raw_asset):
+    if not isinstance(raw_asset, str) or not raw_asset.strip():
+        return ""
+    stripped = raw_asset.strip()
+    if stripped.startswith(("http://", "https://")):
+        return catalog.sanitize_asset_url(stripped)
+    return catalog.sanitize_asset_url(_urljoin(repo_url, pkg_id, stripped))
+
+
 def parse_version_safe(tag, fallback=None):
     try:
         return semver.Version.parse(str(tag))
@@ -207,12 +216,13 @@ def _parse_repository_metadata(repo_name, repo_url, repo_updated, raw_json):
         pkg["repository"] = repo_name
         pkg["repository_updated"] = repo_updated or ""
         pkg["repository_authority"] = authority
-        pkg["logo"] = _urljoin(repo_url, pkg["id"], pkg["logo"]) if pkg.get("logo") else ""
+        pkg["logo"] = _resolve_repo_asset_url(repo_url, pkg["id"], pkg.get("logo"))
         screenshots = []
         for s in pkg.get("screenshots") or []:
-            if isinstance(s, str) and s:
-                screenshots.append(_urljoin(repo_url, pkg["id"], s))
-        pkg["screenshots"] = screenshots
+            resolved = _resolve_repo_asset_url(repo_url, pkg["id"], s)
+            if resolved:
+                screenshots.append(resolved)
+        pkg["screenshots"] = catalog.normalize_screenshot_urls(screenshots)
         if not isinstance(pkg.get("description"), dict):
             pkg["description"] = {}
         if not isinstance(pkg.get("categories"), list):
@@ -848,6 +858,15 @@ def build_overview(rdb, include_catalog=True, force_refresh=False, module_id=Non
         "cve": cve_meta,
     }
     if include_catalog:
+        repo_screenshots_by_source = {}
+        for src, offers_by_repo in by_repo_raw.items():
+            best_shots = []
+            for rpkg in offers_by_repo.values():
+                rshots = rpkg.get("screenshots") or []
+                if len(rshots) > len(best_shots):
+                    best_shots = rshots
+            if best_shots:
+                repo_screenshots_by_source[src] = best_shots
         overview["catalog"] = catalog.build_catalog_view(
             rdb,
             cfg,
@@ -858,5 +877,6 @@ def build_overview(rdb, include_catalog=True, force_refresh=False, module_id=Non
             force_refresh=force_refresh,
             module_id=module_id,
             cve_index=cve_index,
+            repo_screenshots_by_source=repo_screenshots_by_source,
         )
     return overview
